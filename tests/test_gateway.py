@@ -6,7 +6,15 @@ import pytest
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
 
+from sluice.config import Config
+from sluice.engine import Session
 from sluice.gateway import Gateway
+
+
+def make_gateway():
+    labels = {"math__add": {"effect": "read"}, "math__crash": {"effect": "read"}}
+    config = {"servers": {"math": {"command": "unused"}}, "tools": labels}
+    return Gateway(Session(Config.model_validate(config)))
 
 
 def make_server():
@@ -30,7 +38,7 @@ def through_gateway(use):
 
     async def run():
         async with Client(make_server()) as upstream:
-            gateway = Gateway()
+            gateway = make_gateway()
             await gateway.add_upstream("math", upstream)
             async with Client(gateway.server()) as agent:
                 return await use(agent)
@@ -78,7 +86,7 @@ def test_a_failed_call_does_not_end_the_session(tool):
 def test_two_servers_cannot_claim_the_same_tool_name():
     async def run():
         async with Client(make_server()) as upstream:
-            gateway = Gateway()
+            gateway = make_gateway()
             await gateway.add_upstream("math", upstream)
             await gateway.add_upstream("math", upstream)
 

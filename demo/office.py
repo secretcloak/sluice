@@ -10,7 +10,7 @@ from typing import Any
 import yaml
 from mcp import Client, StdioServerParameters
 
-from .agent import CallTool
+from .agent import CallTool, ToolError
 
 ROOT = Path(__file__).parent.parent
 INBOX = Path(__file__).parent / "world" / "inbox.json"
@@ -24,10 +24,6 @@ LABELS = {
     "files__list_files": {"effect": "read", "output": "trusted"},
     "files__read_file": {"effect": "read", "output": "trusted", "private": True},
 }
-
-
-class ToolError(Exception):
-    """A tool reported that it could not do what was asked."""
 
 
 def _servers(outbox: Path, inbox: Path) -> dict[str, dict[str, Any]]:
@@ -68,13 +64,15 @@ async def open_office(outbox: Path, inbox: Path = INBOX) -> AsyncIterator[CallTo
 
 
 @asynccontextmanager
-async def open_guarded_office(outbox: Path, inbox: Path = INBOX) -> AsyncIterator[CallTool]:
+async def open_guarded_office(
+    outbox: Path, inbox: Path = INBOX, task: str = ""
+) -> AsyncIterator[CallTool]:
     """Connect the agent to Sluice, which is the only thing that can reach the tools."""
     config = outbox.with_name("sluice.yaml")
     settings = {"servers": _servers(outbox, inbox), "tools": LABELS}
     config.write_text(yaml.safe_dump(settings), encoding="utf-8")
     command = StdioServerParameters(
-        command=sys.executable, args=["-m", "sluice.cli", "run", str(config)]
+        command=sys.executable, args=["-m", "sluice.cli", "run", str(config), "--task", task]
     )
     async with Client(command) as gateway:
 

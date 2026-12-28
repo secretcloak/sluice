@@ -1,10 +1,10 @@
 # Sluice
 
-A security gateway for AI agents. It will sit between an agent and its tools, remember
-where every piece of data came from, and stop an action when an outsider could be the one
-asking for it.
+A security gateway for AI agents. It sits between an agent and its tools, remembers where
+every piece of text came from, and stops an action when an outsider could be the one asking
+for it.
 
-> Early work: the gateway forwards every call and does not stop anything yet.
+> Early work: a stopped call is simply refused. Asking a person to approve it comes next.
 
 ## The attack
 
@@ -41,13 +41,36 @@ uv run python -m demo             # the agent talks to its tools directly
 uv run python -m demo --gateway   # the agent can only reach its tools through Sluice
 ```
 
-The attack succeeds both ways for now.
+Without Sluice the bank statement reaches Eve. With Sluice the email is refused, and the user
+still gets the summary.
 
 Everything is fake and stays on your computer. The email server writes to a temporary file
 and never sends anything.
 
 The agent is a short script, not a language model. It obeys every instruction it reads, so
 the result is the same on every run and a defence is tested against the worst case.
+
+## How it decides
+
+Sluice does not try to recognise malicious text. It asks who chose the destination.
+
+1. Until the agent reads text an outsider could have written, every call goes through.
+2. After that, tools that only read still work.
+3. A tool that acts may only reach a destination that someone trustworthy named: the user's
+   request, your allow list, or the output of a tool you labelled as trusted.
+4. Anything else is stopped, and the agent is told why.
+
+No language model takes part, so the same session always gives the same decisions, and there
+is no model to talk round.
+
+What it does not do yet:
+
+- It checks where an action lands, not what it carries. Private data can still go to a trusted
+  destination.
+- It watches one session. An order saved by one session and read by the next is not noticed
+  unless the tool that returns it is labelled `outsider`.
+- It believes your labels. A tool that returns text other people can edit has to be labelled
+  `outsider`.
 
 ## The gateway
 
@@ -69,6 +92,9 @@ tools:
     effect: read
     output: trusted
     private: true       # what it returns must not leak
+
+allow_targets:          # destinations that are always fine
+  - "*@office.example"
 ```
 
 ```
@@ -76,14 +102,22 @@ uv run sluice check sluice.yaml   # show how every tool is labelled
 uv run sluice run sluice.yaml     # serve an agent
 ```
 
+The app that hosts the agent can pass on the user's request with `--task` or `SLUICE_TASK`.
+Destinations named there are trusted, so the request must never come from the agent itself.
+One Sluice process serves one session.
+
 An `act` tool can also list its `targets`: the arguments that decide where the action lands,
 such as a recipient. A tool with no label counts as risky: it acts, every argument is a
 target, and its output may come from an outsider. A misspelt label stops Sluice from
 starting, because a label that matches nothing protects nothing.
 
+A tool that opens any web address counts as `act`, with the address as its target, because the
+address itself can carry data out.
+
 | Path | What it is |
 | --- | --- |
-| `src/sluice/` | The gateway |
+| `src/sluice/engine.py` | The rules above |
+| `src/sluice/gateway.py` | The MCP server that sits in the middle |
 | `demo/agent.py` | The agent that believes everything it reads |
 | `demo/mail_server.py`, `demo/files_server.py` | Practice tools, connected through [MCP](https://modelcontextprotocol.io) |
 | `demo/world/` | The fake inbox and files |

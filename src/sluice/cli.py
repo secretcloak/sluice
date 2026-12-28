@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -38,11 +39,16 @@ def _find(error: BaseException, kind: type[Exception]) -> BaseException | None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sluice", description="A gateway for AI agent tools.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, text in (
-        ("run", "serve an agent over stdin and stdout"),
-        ("check", "start the servers and show how every tool is labelled"),
-    ):
-        commands.add_parser(name, help=text).add_argument("config", type=Path)
+    run = commands.add_parser("run", help="serve an agent over stdin and stdout")
+    run.add_argument(
+        "--task",
+        default=os.environ.get("SLUICE_TASK", ""),
+        help="what the user asked for, passed on by the host app; "
+        "destinations named here are trusted (default: $SLUICE_TASK)",
+    )
+    checker = commands.add_parser("check", help="show how every tool is labelled")
+    for command in (run, checker):
+        command.add_argument("config", type=Path)
     args = parser.parse_args(argv)
 
     try:
@@ -51,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Cannot use {args.config}: {error}", file=sys.stderr)
         return 2
     try:
-        asyncio.run(serve(config) if args.command == "run" else check(config))
+        asyncio.run(serve(config, args.task) if args.command == "run" else check(config))
     except (ConfigError, BaseExceptionGroup) as error:
         problem = _find(error, ConfigError)
         if problem is None:

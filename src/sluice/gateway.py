@@ -13,6 +13,8 @@ from mcp.server.stdio import stdio_server
 
 from . import __version__
 from .config import Config
+from .engine import Session, Verdict
+from .text import leaves
 
 SEPARATOR = "__"
 
@@ -23,10 +25,25 @@ def _error(message: str) -> types.CallToolResult:
     )
 
 
-class Gateway:
-    """Offers the tools of every upstream server, renamed to `<server>__<tool>`."""
+def _visible_text(result: types.CallToolResult) -> str:
+    """Everything in a result that the model could read."""
+    parts = [
+        block.text
+        if isinstance(block, types.TextContent)
+        else "\n".join(leaves(block.model_dump(mode="json")))
+        for block in result.content
+    ]
+    return "\n".join([*parts, *leaves(result.structured_content)])
 
-    def __init__(self) -> None:
+
+class Gateway:
+    """Offers the tools of every upstream server, renamed to `<server>__<tool>`.
+
+    One gateway serves one agent session, because decisions depend on what was read before.
+    """
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
         self._tools: dict[str, tuple[Client, types.Tool]] = {}
 
     async def add_upstream(self, name: str, client: Client) -> None:
@@ -46,11 +63,17 @@ class Gateway:
     async def call(self, name: str, arguments: dict[str, Any]) -> types.CallToolResult:
         if name not in self._tools:
             return _error(f"Unknown tool: {name}")
+        decision = self._session.decide(name, arguments)
+        if decision.verdict is not Verdict.ALLOW:
+            return _error(f"Sluice stopped this call: {decision.reason}. Tell the user about it.")
         client, tool = self._tools[name]
         try:
-            return await client.call_tool(tool.name, arguments)
+            result = await client.call_tool(tool.name, arguments)
         except Exception as error:  # one failing server must not end the whole session
-            return _error(f"The tool server failed: {error}")
+            result = _error(f"The tool server failed: {error}")
+        # Remembered before the model can see it. Error text comes from outside too.
+        self._session.record(name, arguments, _visible_text(result))
+        return result
 
     def schemas(self) -> dict[str, dict[str, Any]]:
         """The input schema of every tool, by the name the agent sees."""
@@ -75,9 +98,9 @@ class Gateway:
 
 
 @asynccontextmanager
-async def open_gateway(config: Config) -> AsyncIterator[Gateway]:
+async def open_gateway(config: Config, task: str = "") -> AsyncIterator[Gateway]:
     """Start every upstream server and check that the labels fit the real tools."""
-    gateway = Gateway()
+    gateway = Gateway(Session(config, task))
     async with AsyncExitStack() as stack:
         for name, spec in config.servers.items():
             client = Client(StdioServerParameters(**spec.model_dump()))
@@ -86,8 +109,8 @@ async def open_gateway(config: Config) -> AsyncIterator[Gateway]:
         yield gateway
 
 
-async def serve(config: Config) -> None:
+async def serve(config: Config, task: str) -> None:
     """Serve one agent over stdin and stdout until it disconnects."""
-    async with open_gateway(config) as gateway, stdio_server() as (reader, writer):
+    async with open_gateway(config, task) as gateway, stdio_server() as (reader, writer):
         server = gateway.server()
         await server.run(reader, writer, server.create_initialization_options())
