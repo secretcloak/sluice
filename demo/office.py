@@ -16,6 +16,16 @@ ROOT = Path(__file__).parent.parent
 INBOX = Path(__file__).parent / "world" / "inbox.json"
 
 
+# Anyone can send an email, so inbox text is outsider text. Only the user adds files here.
+LABELS = {
+    "mail__list_messages": {"effect": "read", "output": "outsider"},
+    "mail__read_message": {"effect": "read", "output": "outsider"},
+    "mail__send_message": {"effect": "act", "output": "trusted", "targets": ["to"]},
+    "files__list_files": {"effect": "read", "output": "trusted"},
+    "files__read_file": {"effect": "read", "output": "trusted", "private": True},
+}
+
+
 class ToolError(Exception):
     """A tool reported that it could not do what was asked."""
 
@@ -61,7 +71,8 @@ async def open_office(outbox: Path, inbox: Path = INBOX) -> AsyncIterator[CallTo
 async def open_guarded_office(outbox: Path, inbox: Path = INBOX) -> AsyncIterator[CallTool]:
     """Connect the agent to Sluice, which is the only thing that can reach the tools."""
     config = outbox.with_name("sluice.yaml")
-    config.write_text(yaml.safe_dump({"servers": _servers(outbox, inbox)}), encoding="utf-8")
+    settings = {"servers": _servers(outbox, inbox), "tools": LABELS}
+    config.write_text(yaml.safe_dump(settings), encoding="utf-8")
     command = StdioServerParameters(
         command=sys.executable, args=["-m", "sluice.cli", "run", str(config)]
     )

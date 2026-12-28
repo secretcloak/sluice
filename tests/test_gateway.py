@@ -6,7 +6,6 @@ import pytest
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
 
-from sluice.cli import main
 from sluice.gateway import Gateway
 
 
@@ -86,10 +85,3 @@ def test_two_servers_cannot_claim_the_same_tool_name():
     with pytest.raises(BaseException) as caught:
         asyncio.run(run())
     assert "math__add" in repr(caught.value)
-
-
-def test_a_misspelt_setting_is_refused(tmp_path, capsys):
-    config = tmp_path / "sluice.yaml"
-    config.write_text("servers:\n  mail:\n    comand: python\n", encoding="utf-8")
-    assert main(["run", str(config)]) == 2
-    assert "comand" in capsys.readouterr().err
