@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS audit (
     entry   text NOT NULL,
     PRIMARY KEY (session, n)
 );
+-- Fingerprints of what outsiders wrote and agents saved. Every agent reads the same tools.
+CREATE TABLE IF NOT EXISTS marks (print bigint PRIMARY KEY);
 CREATE OR REPLACE FUNCTION audit_is_append_only() RETURNS trigger LANGUAGE plpgsql AS
 $$ BEGIN RAISE EXCEPTION 'the audit log can only grow'; END $$;
 CREATE OR REPLACE TRIGGER audit_is_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON audit
@@ -108,12 +110,35 @@ class Holders:
             return row[0] if row else None
 
 
+@dataclass(frozen=True)
+class SharedMarks:
+    """The marks that all agents and gateways leave and look for."""
+
+    pool: ConnectionPool
+
+    def add(self, prints: set[int]) -> None:
+        with self.pool.connection() as db:
+            # In a fixed order, or two sessions with the same prints could block each other.
+            db.execute(
+                "INSERT INTO marks SELECT unnest(%s::bigint[]) ON CONFLICT DO NOTHING",
+                (sorted(prints),),
+            )
+
+    def known(self, prints: set[int]) -> set[int]:
+        with self.pool.connection() as db:
+            found = db.execute(
+                "SELECT print FROM marks WHERE print = ANY(%s::bigint[])", (list(prints),)
+            )
+            return {row[0] for row in found}
+
+
 class Database:
     def __init__(self, url: str, approval_ttl: float = 600) -> None:
         self._pool = ConnectionPool(url, min_size=1, max_size=10, open=False)
         self._ttl = approval_ttl
         self.agents = Holders(self._pool, "agents")
         self.people = Holders(self._pool, "people")
+        self.marks = SharedMarks(self._pool)
 
     def __enter__(self) -> Database:
         self._pool.open(wait=True, timeout=10)

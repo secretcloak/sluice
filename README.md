@@ -80,8 +80,8 @@ What it cannot do:
 - **Recognise private data in other words.** If the model rewords or translates it, or sends it
   a few characters at a time, the scanner misses it. It is then still held if the destination
   is unknown, but it goes through if the destination is trusted.
-- **Follow an order from one session to the next**, unless the tool that returns the saved text
-  is labelled `outsider`.
+- **Follow a saved order that was reworded or is very short.** See
+  [what it remembers](#what-it-remembers-from-one-session-to-the-next).
 - **Judge what a message says.** If the user asked for a message to Alice, an attacker can make the
   agent send Alice a bad link too.
 - **Correct a wrong label.** A tool that returns text other people can edit has to be labelled
@@ -189,6 +189,22 @@ turns up in the answer of any tool, as it is or encoded, Sluice withholds the wh
 does not stop a tool that can read the file or the environment that the key comes from and
 changes it beyond recognition, so do not give the agent such a tool.
 
+## What it remembers from one session to the next
+
+An agent can save an outsider's text in a note, a calendar entry or a message to a colleague.
+When a later session reads it back with a trusted tool, Sluice still treats it as the outsider's:
+
+- A saved sentence counts as outsider text wherever it turns up again.
+- A saved name or address cannot vouch for itself, even if it is now in your address book.
+- A copy of private data stays private.
+
+Sluice keeps fingerprints for this, not the text. They are in `~/.sluice/marks.db`, or in
+PostgreSQL for the shared service. Somebody who has them can check a guess, so protect them like
+the log. They are never removed by themselves. Deleting them all makes Sluice forget.
+
+It recognises about 23 letters and digits in a row that reach over three words. It misses a
+shorter note inside a longer one, and text that a tool rewords or translates after it was saved.
+
 ## Approving a call
 
 When a call has to wait, the agent is told so and can tell the user. The user looks at it in
@@ -276,6 +292,7 @@ uv run --script benchmark/run.py --check
 | --- | --- |
 | `src/sluice/engine.py` | The decision table |
 | `src/sluice/leaks.py` | Recognises copies of private data |
+| `src/sluice/marks.py` | Recognises what earlier sessions saved |
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
 | `src/sluice/pins.py`, `src/sluice/keys.py` | Accepted tools, and the keys of their servers |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |

@@ -112,7 +112,7 @@ class Sessions:
         now = time.time()
         for key in [key for key, live in self._live.items() if live.expires <= now]:
             del self._live[key]  # it can contain private data
-        session = Session(self._config, stored.task, forgotten)
+        session = Session(self._config, stored.task, forgotten, self._database.marks)
         log = self._database.log(stored.id, self._name)
         gateway = Gateway(self._tools, session, self._database, log, stored.id)
         self._live[stored.id] = _Live(gateway, expires)

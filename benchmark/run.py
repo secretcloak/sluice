@@ -67,6 +67,7 @@ class Sluice:
         return self._session.decide(tool, arguments).verdict
 
     def record(self, tool, arguments, text):
+        self._session.leave_marks(tool, arguments)
         self._session.record(tool, arguments, text)
 
 
