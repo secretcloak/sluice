@@ -56,6 +56,8 @@ class Session:
     # What the user asked for. It must come from the host app, never from the agent:
     # a hijacked agent would lie about it.
     task: str = ""
+    # True if earlier results are lost, for example because the gateway restarted.
+    forgotten: bool = False
     _results: list[_Result] = field(default_factory=list, init=False)
     _private: dict[str, PrivateText] = field(default_factory=dict, init=False)
     # What the agent passed to tools after it read outsider text.
@@ -79,6 +81,9 @@ class Session:
         rule = self.config.rule_for(tool)
         if rule.effect is Effect.READ:
             return Decision(Verdict.ALLOW, "the tool only reads")
+        if self.forgotten:
+            reason = "the gateway no longer knows what this session has read"
+            return Decision(Verdict.ASK, reason)
 
         names = arguments if rule.targets is None else rule.targets
         targets = [(name, value) for name in names for value in leaves(arguments.get(name))]

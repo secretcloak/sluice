@@ -10,14 +10,19 @@ from sluice.approvals import Approvals
 from sluice.audit import AuditLog
 from sluice.config import Config
 from sluice.engine import Session
-from sluice.gateway import Gateway
+from sluice.gateway import Gateway, Tools, mcp_server
 
 
-def make_gateway(folder):
+async def serve_agent(folder, *upstreams):
+    """The MCP server an agent would talk to, in front of the given servers."""
+    tools = Tools()
+    for name, client in upstreams:
+        await tools.add_server(name, client)
     labels = {"math__add": {"effect": "read"}, "math__crash": {"effect": "read"}}
     config = {"servers": {"math": {"command": "unused"}}, "tools": labels}
-    audit = AuditLog(folder / "log.jsonl")
-    return Gateway(Session(Config.model_validate(config)), Approvals(folder), audit)
+    session = Session(Config.model_validate(config))
+    gateway = Gateway(tools, session, Approvals(folder), AuditLog(folder / "log.jsonl"), "s1")
+    return mcp_server(tools, lambda _ctx, name, arguments: gateway.call(name, arguments))
 
 
 def make_server():
@@ -41,9 +46,8 @@ def through_gateway(folder, use):
 
     async def run():
         async with Client(make_server()) as upstream:
-            gateway = make_gateway(folder)
-            await gateway.add_upstream("math", upstream)
-            async with Client(gateway.server()) as agent:
+            server = await serve_agent(folder, ("math", upstream))
+            async with Client(server) as agent:
                 return await use(agent)
 
     return asyncio.run(run())
@@ -89,9 +93,7 @@ def test_a_failed_call_does_not_end_the_session(tmp_path, tool):
 def test_two_servers_cannot_claim_the_same_tool_name(tmp_path):
     async def run():
         async with Client(make_server()) as upstream:
-            gateway = make_gateway(tmp_path)
-            await gateway.add_upstream("math", upstream)
-            await gateway.add_upstream("math", upstream)
+            await serve_agent(tmp_path, ("math", upstream), ("math", upstream))
 
     with pytest.raises(BaseException) as caught:
         asyncio.run(run())

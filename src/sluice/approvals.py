@@ -40,6 +40,7 @@ class Request:
     arguments: str
     reason: str
     state: str
+    agent: str = ""
 
 
 class Approvals:
@@ -67,7 +68,7 @@ class Approvals:
 
     def hold(self, session: str, tool: str, arguments: dict[str, Any], reason: str) -> Request:
         """Ask a person about a call. Repeating the same call finds the same request."""
-        key = (session, _hash(tool, arguments))
+        key = (session, call_hash(tool, arguments))
         with self._open() as db:
             db.execute(
                 "INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?)"
@@ -92,7 +93,7 @@ class Approvals:
             row = db.execute(
                 "DELETE FROM requests WHERE session = ? AND call_hash = ? AND state = 'approved'"
                 " RETURNING id",
-                (session, _hash(tool, arguments)),
+                (session, call_hash(tool, arguments)),
             ).fetchone()
             return row[0] if row else None
 
@@ -113,6 +114,6 @@ class Approvals:
             return [Request(*row) for row in rows]
 
 
-def _hash(tool: str, arguments: dict[str, Any]) -> str:
+def call_hash(tool: str, arguments: dict[str, Any]) -> str:
     body = json.dumps([tool, arguments], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(body.encode()).hexdigest()

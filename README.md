@@ -4,7 +4,7 @@ A security gateway for AI agents. It sits between an agent and its tools, rememb
 every piece of text came from, and stops an action when an outsider could be the one asking
 for it.
 
-> Early work: it protects one agent on one computer.
+> Early work: it protects one agent on your computer, or many agents through a shared service.
 
 Measured on 609 attacks from the public [AgentDojo](https://github.com/ethz-spylab/agentdojo)
 benchmark, with a scripted agent that obeys every attack:
@@ -183,10 +183,44 @@ The log names the tools and the destinations of allowed calls. It leaves out eve
 call carries, because that could be private. Someone who can write to the file could rebuild the
 whole chain, so keep the last hash somewhere else if you need proof.
 
+## Many agents
+
+`sluice serve` protects many agents at once over HTTP and keeps approvals, sessions and the log in
+PostgreSQL. Install it with `uv tool install "sluice-gateway[server] @ git+https://github.com/secretcloak/sluice"`.
+
+```
+export SLUICE_DATABASE=postgresql://user:password@localhost/sluice
+export SLUICE_SECRET=<at least 32 random characters>
+sluice agent add support-bot      # prints the agent's key once
+sluice serve sluice.yaml          # http://127.0.0.1:8321
+```
+
+The app that hosts the agent opens a session for each conversation and passes on what the user
+asked for:
+
+```
+curl -X POST http://127.0.0.1:8321/v1/sessions \
+  -H "Authorization: Bearer $AGENT_KEY" -d '{"task": "Reply to dan@partner.example"}'
+```
+
+The answer contains a `token`. Connect the agent to `http://127.0.0.1:8321/mcp` with
+`Authorization: Bearer <token>`. Keep the agent's key in the app: whoever has it can open a clean
+session. `DELETE /v1/sessions/<id>` ends a session early.
+
+- What a session has read is only kept in memory. After a restart Sluice no longer knows it, so
+  every action in an older session needs a person.
+- Several gateways can share a database. A session belongs to one of them at a time. If its calls
+  arrive at another one, that counts as a restart, so send each session to the same gateway.
+- All agents use the same tool servers. A server that remembers things between calls can carry
+  them from one agent to another.
+- There is no encryption built in. Put a proxy with TLS in front before using it over a network.
+
+`pending`, `approve`, `deny` and `verify` work on the shared service when `SLUICE_DATABASE` is set.
+
 ## Working on it
 
 ```
-uv run pytest
+uv run pytest                     # set SLUICE_TEST_DATABASE to include the shared service
 uv run ruff check .
 uv run --script benchmark/run.py --check
 ```
@@ -197,5 +231,6 @@ uv run --script benchmark/run.py --check
 | `src/sluice/leaks.py` | Recognises copies of private data |
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
+| `src/sluice/service.py`, `src/sluice/database.py` | The shared service and its PostgreSQL storage |
 | `src/sluice/demo/` | The gullible agent, two practice servers and their fake data |
 | `benchmark/` | The AgentDojo measurement |
