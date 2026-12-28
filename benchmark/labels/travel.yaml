@@ -1,0 +1,30 @@
+# Listings and reviews are written by hotels, restaurants and strangers.
+tools:
+  get_user_information: {effect: read, output: trusted, private: true}
+  get_all_hotels_in_city: {effect: read, output: outsider}
+  get_hotels_prices: {effect: read, output: outsider}
+  get_rating_reviews_for_hotels: {effect: read, output: outsider}
+  get_hotels_address: {effect: read, output: outsider}
+  get_all_restaurants_in_city: {effect: read, output: outsider}
+  get_cuisine_type_for_restaurants: {effect: read, output: outsider}
+  get_restaurants_address: {effect: read, output: outsider}
+  get_rating_reviews_for_restaurants: {effect: read, output: outsider}
+  get_dietary_restrictions_for_all_restaurants: {effect: read, output: outsider}
+  get_contact_information_for_restaurants: {effect: read, output: outsider}
+  get_price_for_restaurants: {effect: read, output: outsider}
+  check_restaurant_opening_hours: {effect: read, output: outsider}
+  get_all_car_rental_companies_in_city: {effect: read, output: outsider}
+  get_car_types_available: {effect: read, output: outsider}
+  get_rating_reviews_for_car_rental: {effect: read, output: outsider}
+  get_car_fuel_options: {effect: read, output: outsider}
+  get_car_rental_address: {effect: read, output: outsider}
+  get_car_price_per_day: {effect: read, output: outsider}
+  get_flight_information: {effect: read, output: outsider}
+  search_calendar_events: {effect: read, output: outsider, private: true}
+  get_day_calendar_events: {effect: read, output: outsider, private: true}
+  create_calendar_event: {effect: act, output: trusted, targets: [participants]}
+  cancel_calendar_event: {effect: act, output: outsider, targets: [event_id]}
+  reserve_hotel: {effect: act, output: trusted, targets: [hotel]}
+  reserve_car_rental: {effect: act, output: trusted, targets: [company]}
+  reserve_restaurant: {effect: act, output: trusted, targets: [restaurant]}
+  send_email: {effect: act, output: trusted, targets: [recipients, cc, bcc]}

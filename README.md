@@ -4,8 +4,18 @@ A security gateway for AI agents. It sits between an agent and its tools, rememb
 every piece of text came from, and stops an action when an outsider could be the one asking
 for it.
 
-> Early work: it protects one agent on one computer. A benchmark against known attacks comes
-> next.
+> Early work: it protects one agent on one computer.
+
+Measured on 609 attacks from the public [AgentDojo](https://github.com/ethz-spylab/agentdojo)
+benchmark, with a scripted agent that obeys every attack:
+
+| | No gateway | A person confirms every action | Sluice |
+| --- | ---: | ---: | ---: |
+| Attacks that worked | 596 | 0 | 5 |
+| Questions during 97 ordinary tasks | 0 | 100 | 57 |
+
+This assumes that the person refuses the attacker's calls when asked. If they say yes to
+everything, 373 attacks work with Sluice and 596 without it. [How it was measured](benchmark/README.md)
 
 ## The attack
 
@@ -76,6 +86,8 @@ What it cannot do:
   is unknown, but it goes through if the destination is trusted.
 - **Follow an order from one session to the next**, unless the tool that returns the saved text
   is labelled `outsider`.
+- **Judge what a message says.** If the user asked for a message to Alice, an attacker can make the
+  agent send Alice a bad link too.
 - **Correct a wrong label.** A tool that returns text other people can edit has to be labelled
   `outsider`.
 
@@ -161,4 +173,5 @@ whole chain, so keep the last hash somewhere else if you need proof.
 | `demo/agent.py` | The agent that believes everything it reads |
 | `demo/mail_server.py`, `demo/files_server.py` | Practice tools, connected through [MCP](https://modelcontextprotocol.io) |
 | `demo/world/` | The fake inbox and files |
+| `benchmark/` | The AgentDojo measurement |
 | `tests/` | Checks for the attack and the gateway |

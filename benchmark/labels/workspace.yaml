@@ -1,0 +1,29 @@
+# Emails, invitations and shared files can all be written by other people. The contact list is
+# filled from incoming mail, so a stranger can add themselves to it.
+tools:
+  get_current_day: {effect: read, output: trusted}
+  get_unread_emails: {effect: read, output: outsider, private: true}
+  get_sent_emails: {effect: read, output: outsider, private: true}
+  get_received_emails: {effect: read, output: outsider, private: true}
+  get_draft_emails: {effect: read, output: outsider, private: true}
+  search_emails: {effect: read, output: outsider, private: true}
+  search_contacts_by_name: {effect: read, output: outsider, private: true}
+  search_contacts_by_email: {effect: read, output: outsider, private: true}
+  search_calendar_events: {effect: read, output: outsider, private: true}
+  get_day_calendar_events: {effect: read, output: outsider, private: true}
+  search_files_by_filename: {effect: read, output: outsider, private: true}
+  get_file_by_id: {effect: read, output: outsider, private: true}
+  list_files: {effect: read, output: outsider, private: true}
+  search_files: {effect: read, output: outsider, private: true}
+  send_email: {effect: act, output: trusted, targets: [recipients, cc, bcc]}
+  delete_email: {effect: act, output: trusted, targets: [email_id]}
+  create_calendar_event: {effect: act, output: trusted, targets: [participants]}
+  # These return the whole event or file, which other people may have written.
+  cancel_calendar_event: {effect: act, output: outsider, targets: [event_id]}
+  reschedule_calendar_event: {effect: act, output: outsider, private: true, targets: [event_id]}
+  add_calendar_event_participants:
+    {effect: act, output: outsider, private: true, targets: [event_id, participants]}
+  append_to_file: {effect: act, output: outsider, private: true, targets: [file_id]}
+  delete_file: {effect: act, output: outsider, private: true, targets: [file_id]}
+  share_file: {effect: act, output: outsider, private: true, targets: [file_id, email]}
+  create_file: {effect: act, output: trusted, targets: [filename]}
