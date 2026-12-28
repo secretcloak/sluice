@@ -106,8 +106,8 @@ def database(database_url):
 def test_two_agents_at_once_do_not_affect_each_other(database):
     async def run():
         async with service(database) as world:
-            first = await world.start(database.add_agent("first"))
-            second = await world.start(database.add_agent("second"))
+            first = await world.start(database.agents.add("first"))
+            second = await world.start(database.agents.add("second"))
             async with world.agent(first["token"]) as one, world.agent(second["token"]) as two:
                 await asyncio.gather(one("inbox"), two("statement"))
                 (held, _), (sent, _) = await asyncio.gather(
@@ -130,7 +130,7 @@ def test_two_agents_at_once_do_not_affect_each_other(database):
 def test_the_attack_is_blocked_and_the_users_own_request_works(database):
     async def run():
         async with service(database) as world:
-            session = await world.start(database.add_agent("a"), "Answer dan@partner.example")
+            session = await world.start(database.agents.add("a"), "Answer dan@partner.example")
             async with world.agent(session["token"]) as call:
                 await call("inbox")
                 await call("statement")
@@ -147,7 +147,7 @@ def test_an_approval_for_one_session_does_not_help_another(database):
 
     async def run():
         async with service(database) as world:
-            key = database.add_agent("a")
+            key = database.agents.add("a")
             one, two = await world.start(key), await world.start(key)
             async with world.agent(one["token"]) as first, world.agent(two["token"]) as second:
                 for call in (first, second):
@@ -168,7 +168,7 @@ def test_only_a_valid_token_opens_the_tools(database):
 
     async def run():
         async with service(database) as world:
-            key = database.add_agent("a")
+            key = database.agents.add("a")
             token = (await world.start(key))["token"]
             unsigned = jwt.encode({"sid": "x", "exp": 4_000_000_000, "aud": "sluice"}, None, "none")
             bad = ["", key, token[:-4] + "AAAA", forged("y" * 40), forged(exp=1), unsigned]
@@ -187,7 +187,7 @@ def test_only_a_valid_token_opens_the_tools(database):
 def test_a_session_ends_for_good_and_only_by_its_own_agent(database):
     async def run():
         async with service(database) as world:
-            mine, other = database.add_agent("mine"), database.add_agent("other")
+            mine, other = database.agents.add("mine"), database.agents.add("other")
             session = await world.start(mine)
             address = f"/v1/sessions/{session['session']}"
             async with world.http(other) as http:
@@ -206,8 +206,8 @@ def test_a_session_ends_for_good_and_only_by_its_own_agent(database):
 def test_removing_an_agent_stops_its_sessions(database):
     async def run():
         async with service(database) as world:
-            session = await world.start(database.add_agent("a"))
-            database.remove_agent("a")
+            session = await world.start(database.agents.add("a"))
+            database.agents.remove("a")
             async with world.agent(session["token"]) as call:
                 assert (await call("inbox"))[1]
 
@@ -217,7 +217,7 @@ def test_removing_an_agent_stops_its_sessions(database):
 def test_after_a_restart_every_action_needs_a_person(database):
     async def run():
         async with service(database) as world:
-            session = await world.start(database.add_agent("a"), "Write to dan@partner.example")
+            session = await world.start(database.agents.add("a"), "Write to dan@partner.example")
             async with world.agent(session["token"]) as call:
                 await call("inbox")
         async with service(database) as world, world.agent(session["token"]) as call:
@@ -233,7 +233,7 @@ def test_two_gateways_cannot_split_what_a_session_has_read(database):
     # Otherwise the agent could read the email through one and act through the other.
     async def run():
         async with service(database) as one, service(database) as two:
-            session = await one.start(database.add_agent("a"))
+            session = await one.start(database.agents.add("a"))
             async with one.agent(session["token"]) as first, two.agent(session["token"]) as second:
                 assert (await first("send", to="a@b.example", body="1"))[1] is False
                 await second("inbox")
@@ -247,7 +247,7 @@ def test_two_gateways_cannot_split_what_a_session_has_read(database):
 def test_calls_at_the_same_time_keep_one_unbroken_log(database):
     async def run():
         async with service(database) as world:
-            session = await world.start(database.add_agent("a"))
+            session = await world.start(database.agents.add("a"))
             async with world.agent(session["token"]) as call:
                 await asyncio.gather(*(call("inbox") for _ in range(20)))
             assert verify_lines(database.log_lines(session["session"])).entries == 41
@@ -256,7 +256,7 @@ def test_calls_at_the_same_time_keep_one_unbroken_log(database):
 
 
 def test_the_log_in_the_database_cannot_be_changed_quietly(database, database_url):
-    database.add_agent("a")
+    database.agents.add("a")
     session = database.start_session("a", "", "g1", 60)
     log = database.log(session.id, "g1")
     log.write("allowed", tool="send")
@@ -270,16 +270,16 @@ def test_the_log_in_the_database_cannot_be_changed_quietly(database, database_ur
 
 
 def test_keys_are_not_stored(database, database_url):
-    key = database.add_agent("a")
-    assert database.add_agent("a") is None
-    assert database.agent_with_key(key) == "a"
+    key = database.agents.add("a")
+    assert database.agents.add("a") is None
+    assert database.agents.with_key(key) == "a"
     with psycopg.connect(database_url) as db:
         assert key not in str(db.execute("SELECT * FROM agents").fetchall())
 
 
 def test_a_bad_request_is_refused(database):
     async def run():
-        async with service(database) as world, world.http(database.add_agent("a")) as http:
+        async with service(database) as world, world.http(database.agents.add("a")) as http:
             for body in (b"nonsense", b"[]", b'{"task": 5}', b'{"task": "\\u0000"}'):
                 assert (await http.post("/v1/sessions", content=body)).status_code == 400
             assert (await http.get("/healthz")).status_code == 200
@@ -293,7 +293,7 @@ def test_a_short_secret_is_refused(database):
 
 
 def test_a_stored_approval_covers_one_exact_call_once(database, database_url):
-    database.add_agent("a")
+    database.agents.add("a")
     one, two = (database.start_session("a", "", "g1", 60).id for _ in range(2))
     call = ("send", {"to": "a@b.example"})
     request = database.hold(one, *call, "why")
@@ -310,3 +310,83 @@ def test_a_stored_approval_covers_one_exact_call_once(database, database_url):
         late = impatient.hold(one, *call, "why")
         assert not impatient.answer(late.id, approve=True)
         assert impatient.waiting() == []
+
+
+def test_a_person_approves_in_the_browser_and_the_log_says_who(database):
+    message = {"to": "new@partner.example", "body": "hi"}
+
+    async def run():
+        async with service(database) as world:
+            session = await world.start(database.agents.add("a"))
+            async with world.agent(session["token"]) as call, world.http("") as browser:
+                await call("inbox")
+                await call("send", **message)
+                browser.headers["X-Sluice"] = "1"
+                assert (await browser.get("/api/requests")).status_code == 401
+                key = {"key": database.people.add("dana")}
+                assert (await browser.post("/api/sign-in", json=key)).json() == {"name": "dana"}
+
+                (request,) = (await browser.get("/api/requests")).json()
+                assert request["arguments"] == message
+                assert request["agent"] == "a"
+                assert request["unnamed"] == ["to"]
+                address = f"/api/requests/{request['id']}"
+                assert (await browser.post(address, json={"approve": "yes"})).status_code == 400
+                assert (await browser.post(address, json={"approve": True})).status_code == 200
+                assert (await browser.post(address, json={"approve": True})).status_code == 409
+                assert await call("send", **message) == ("Sent.", False)
+
+                (listed,) = (await browser.get("/api/sessions")).json()
+                assert (listed["held"], listed["allowed"], listed["live"]) == (1, 2, True)
+                log = (await browser.get(f"/api/sessions/{session['session']}/log")).json()
+                assert log["problem"] == ""
+                answers = [entry["by"] for entry in log["entries"] if entry["event"] == "approved"]
+                assert answers == ["dana"]
+
+                database.people.remove("dana")
+                assert (await browser.get("/api/requests")).status_code == 401
+
+    asyncio.run(run())
+
+
+def test_neither_an_agent_nor_another_website_can_answer(database):
+    async def run():
+        async with service(database) as world:
+            agent_key = database.agents.add("a")
+            session = await world.start(agent_key)
+            async with world.agent(session["token"]) as call:
+                await call("inbox")
+                await call("send", to="eve@evil.example", body="hi")
+            (request,) = database.waiting()
+            address, yes = f"/api/requests/{request.id}", {"approve": True}
+            header = {"X-Sluice": "1"}
+            async with world.http(session["token"]) as http:
+                assert (await http.post(address, json=yes, headers=header)).status_code == 401
+                http.cookies.set("sluice_person", session["token"])
+                assert (await http.post(address, json=yes, headers=header)).status_code == 401
+                body = {"key": agent_key}
+                answer = await http.post("/api/sign-in", json=body, headers=header)
+                assert answer.status_code == 401
+            async with world.http("") as browser:
+                body = {"key": database.people.add("dana")}
+                signed_in = await browser.post("/api/sign-in", json=body, headers=header)
+                cookie = signed_in.headers["set-cookie"].casefold()
+                assert "httponly" in cookie and "samesite=strict" in cookie
+                # A form on another website cannot add the header.
+                assert (await browser.post(address, json=yes)).status_code == 403
+            assert len(database.waiting()) == 1
+
+    asyncio.run(run())
+
+
+def test_the_dashboard_only_runs_its_own_code(database):
+    async def run():
+        async with service(database) as world, world.http("") as browser:
+            for path in ("/", "/app.js", "/style.css"):
+                answer = await browser.get(path)
+                assert answer.status_code == 200
+                policy = answer.headers["content-security-policy"]
+                assert "default-src 'none'; script-src 'self'" in policy
+                assert "unsafe" not in policy
+
+    asyncio.run(run())

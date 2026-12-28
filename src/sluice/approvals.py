@@ -40,7 +40,10 @@ class Request:
     arguments: str
     reason: str
     state: str
+    # Only known in the shared service.
     agent: str = ""
+    session: str = ""
+    expires: float = 0
 
 
 class Approvals:

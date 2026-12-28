@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sluice</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main id="sign-in" hidden>
+      <h1>Sluice</h1>
+      <form>
+        <label for="key">Your key</label>
+        <input id="key" type="password" autocomplete="current-password" required />
+        <button class="primary">Sign in</button>
+        <p class="problem" role="alert"></p>
+        <p class="hint">Create one with <code>sluice person add &lt;name&gt;</code></p>
+      </form>
+    </main>
+
+    <div id="app" hidden>
+      <header>
+        <strong>Sluice</strong>
+        <nav>
+          <a href="#waiting">Waiting <span id="count"></span></a>
+          <a href="#sessions">Sessions</a>
+        </nav>
+        <span id="person"></span>
+        <button id="sign-out">Sign out</button>
+      </header>
+      <p id="offline" role="alert" hidden>
+        Sluice does not answer. What you see may be out of date.
+      </p>
+      <main id="view"></main>
+    </div>
+  </body>
+</html>

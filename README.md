@@ -215,7 +215,17 @@ session. `DELETE /v1/sessions/<id>` ends a session early.
   them from one agent to another.
 - There is no encryption built in. Put a proxy with TLS in front before using it over a network.
 
-`pending`, `approve`, `deny` and `verify` work on the shared service when `SLUICE_DATABASE` is set.
+### The dashboard
+
+People approve or deny held calls in the browser, at the same address as the service. The dashboard
+also shows what every session did.
+
+![A held call in the dashboard, with the unnamed destination marked](docs/dashboard.png)
+
+`sluice person add dana` prints the key that Dana signs in with. The log records who answered. An
+agent's key or token does not open the dashboard, so an agent cannot approve its own calls.
+
+`pending`, `approve`, `deny` and `verify` also work on the shared service when `SLUICE_DATABASE` is set.
 
 ## Working on it
 
@@ -232,5 +242,6 @@ uv run --script benchmark/run.py --check
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
 | `src/sluice/service.py`, `src/sluice/database.py` | The shared service and its PostgreSQL storage |
+| `src/sluice/people.py`, `src/sluice/dashboard/` | The dashboard. It has no build step |
 | `src/sluice/demo/` | The gullible agent, two practice servers and their fake data |
 | `benchmark/` | The AgentDojo measurement |
