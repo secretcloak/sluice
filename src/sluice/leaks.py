@@ -18,6 +18,9 @@ RUN = 16
 # Shorter items count when they are distinctive, such as an account number.
 _TOKEN = re.compile(r"[\w@.+\-]{8,}")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}(t[\d.+\-]*z?)?")
+# A long number is often written in groups: 4821-7730-1956 or 4821 7730 1956.
+_NUMBER = re.compile(r"\d(?:[ -]?\d)+")
+_DIGITS = 9
 _BASE64 = re.compile(r"[A-Za-z0-9+/_\-]{16,}")
 _HEX = re.compile(r"[0-9a-fA-F]{16,}")
 # Data encoded twice is still found. Going deeper costs time and finds little.
@@ -28,7 +31,7 @@ class PrivateText:
     """The parts of one private text that identify it, except those the user typed anyway."""
 
     def __init__(self, text: str, known: str = "") -> None:
-        self._pieces = runs(text) - runs(known) | tokens(text) - tokens(known)
+        self._pieces = _identifying(text) - _identifying(known)
 
     def found_in(self, pieces: set[str]) -> bool:
         return not self._pieces.isdisjoint(pieces)
@@ -55,7 +58,11 @@ def variants(text: str) -> list[str]:
 
 def pieces(text: str) -> set[str]:
     """Everything in a text, or encoded in it, that could identify a private one."""
-    return {piece for form in variants(text) for piece in runs(form) | tokens(form)}
+    return {piece for form in variants(text) for piece in _identifying(form)}
+
+
+def _identifying(text: str) -> set[str]:
+    return runs(text) | tokens(text) | numbers(text)
 
 
 def _decode(text: str) -> Iterator[str]:
@@ -97,6 +104,15 @@ def tokens(text: str) -> set[str]:
         for token in tokens
         if any(c.isdigit() or c == "@" for c in token) and not DATE.fullmatch(token)
     }
+
+
+def numbers(text: str) -> set[str]:
+    """Every nine digits in a row of the long numbers in a text, however they are grouped."""
+    found = set()
+    for match in _NUMBER.finditer(DATE.sub("x", fold(text))):
+        digits = "".join(c for c in match.group() if c.isdigit())
+        found |= {digits[i : i + _DIGITS] for i in range(len(digits) - _DIGITS + 1)}
+    return found
 
 
 def fold(text: str) -> str:
