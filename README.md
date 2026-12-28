@@ -4,7 +4,7 @@ A security gateway for AI agents. It sits between an agent and its tools, rememb
 every piece of text came from, and stops an action when an outsider could be the one asking
 for it.
 
-> Early work: it protects one agent on your computer, or many agents through a shared service.
+> It protects one agent on your computer, or many agents through a shared service.
 
 Measured on 609 attacks from the public [AgentDojo](https://github.com/ethz-spylab/agentdojo)
 benchmark, with a scripted agent that obeys every attack:
