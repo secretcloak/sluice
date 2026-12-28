@@ -48,7 +48,7 @@ kind of text, so it has no reliable way to tell them apart.
 You need [uv](https://docs.astral.sh/uv/). This shows the attack working, and then failing:
 
 ```
-uvx --from git+https://github.com/secretcloak/sluice@v0.1.0 sluice demo
+uvx --from git+https://github.com/secretcloak/sluice sluice demo
 ```
 
 ![The bank statement is stolen without Sluice and safe with it](docs/demo.gif)
@@ -121,7 +121,7 @@ allow_targets:            # destinations that are always fine
 Then install Sluice and look at how every tool is labelled:
 
 ```
-uv tool install git+https://github.com/secretcloak/sluice@v0.1.0
+uv tool install git+https://github.com/secretcloak/sluice
 sluice check sluice.yaml
 ```
 
