@@ -61,6 +61,20 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest tests/test_service.py tests/test_marks.py
 
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv twine
+      - run: uv build
+      - run: twine check --strict dist/*
+      # Installed the way a new user would, without this repository and without the lock file.
+      - run: cd /tmp && uvx --from "$(ls "$GITHUB_WORKSPACE"/dist/*.whl)" sluice demo
+
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 10

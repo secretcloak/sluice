@@ -1,7 +1,8 @@
 FROM python:3.13-slim AS build
 RUN pip install --no-cache-dir uv
 WORKDIR /build
-COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY pyproject.toml uv.lock LICENSE ./
+COPY docs/pypi.md docs/
 COPY src src
 RUN UV_PROJECT_ENVIRONMENT=/opt/sluice uv sync --locked --no-dev --extra server --no-editable
 

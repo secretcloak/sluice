@@ -4,11 +4,19 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sluice-gateway"
-version = "0.1.0"
+version = "0.2.0"
 description = "A security gateway for AI agents that tracks where data came from before letting it out."
-readme = "README.md"
+readme = "docs/pypi.md"
 license = "MIT"
 license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
 keywords = ["ai-agents", "mcp", "prompt-injection", "security"]
 requires-python = ">=3.12"
 dependencies = ["httpx2>=2", "mcp>=2.4,<3", "pydantic>=2.10", "pyyaml>=6"]
@@ -18,6 +26,8 @@ server = ["prometheus-client>=0.21", "psycopg[binary,pool]>=3.2", "pyjwt>=2.10",
 
 [project.urls]
 Source = "https://github.com/secretcloak/sluice"
+Changes = "https://github.com/secretcloak/sluice/blob/main/CHANGELOG.md"
+Issues = "https://github.com/secretcloak/sluice/issues"
 
 [project.scripts]
 sluice = "sluice.cli:main"
@@ -27,6 +37,9 @@ dev = ["pytest>=9", "ruff>=0.17", "sluice-gateway[server]"]
 
 [tool.uv.sources]
 sluice-gateway = { workspace = true }
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "docs/pypi.md", "CHANGELOG.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sluice"]
