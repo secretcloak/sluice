@@ -19,6 +19,7 @@ from typing import Any, TypeVar
 
 import jwt
 import mcp_types as types
+from psycopg import OperationalError
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -29,6 +30,7 @@ from .config import Config
 from .database import Database, StoredSession
 from .engine import Session
 from .gateway import Gateway, SessionMoved, Tools, error_result, mcp_server
+from .metrics import Metrics, same
 from .people import dashboard_routes
 
 MIN_SECRET = 32
@@ -61,6 +63,7 @@ class Sessions:
             raise ValueError(f"the secret must have at least {MIN_SECRET} bytes")
         self._config, self._tools, self._database = config, tools, database
         self._secret, self._lifetime = secret, lifetime
+        self.metrics = Metrics(tools, database)
         self._name = uuid.uuid4().hex
         self._live: dict[str, _Live] = {}
         self._loading = asyncio.Lock()
@@ -90,6 +93,8 @@ class Sessions:
             return await self._through(claims, lambda gateway: gateway.call(name, arguments))
         except SessionOver:
             return error_result("This session is over. The app has to start a new one.")
+        except OperationalError:
+            return error_result("Sluice cannot reach its database, so it did not make this call.")
 
     async def tell(self, claims: dict[str, Any], text: str) -> str:
         """Returns a signed label that says whether an outsider could have shaped this text."""
@@ -152,8 +157,9 @@ class Sessions:
         for key in [key for key, live in self._live.items() if live.expires <= now]:
             del self._live[key]  # it can contain private data
         session = Session(self._config, stored.task, forgotten, self._database.marks)
-        log = self._database.log(stored.id, self._name)
-        gateway = Gateway(self._tools, session, self._database, log, stored.id)
+        log = self.metrics.log(self._database.log(stored.id, self._name))
+        checked = self.metrics.checked
+        gateway = Gateway(self._tools, session, self._database, log, stored.id, checked)
         self._live[stored.id] = _Live(gateway, expires)
 
 
@@ -209,6 +215,7 @@ def make_app(
     secret: str,
     lifetime: float = 8 * 3600,
     host: str = "127.0.0.1",
+    metrics_key: str = "",
 ) -> Starlette:
     sessions = Sessions(config, tools, database, secret, lifetime)
 
@@ -247,6 +254,18 @@ def make_app(
             return _refuse(503, "the database does not answer")
         return JSONResponse({"status": "ok"})
 
+    async def alive(_request: Request) -> Response:
+        """Says nothing about the database. Restarting Sluice would not repair that."""
+        return JSONResponse({"status": "ok"})
+
+    async def metrics(request: Request) -> Response:
+        if not metrics_key:
+            return _refuse(404, "set SLUICE_METRICS_KEY to turn this on")
+        if not same(_bearer(request), metrics_key):
+            return _refuse(401, "the metrics key is needed")
+        content, kind = await asyncio.to_thread(sessions.metrics.page)
+        return Response(content, headers={"Content-Type": kind})
+
     async def call(ctx: Any, name: str, arguments: dict[str, Any]) -> types.CallToolResult:
         return await sessions.call(ctx.request.scope["sluice.claims"], name, arguments)
 
@@ -264,6 +283,8 @@ def make_app(
             Route("/v1/sessions", start, methods=["POST"]),
             Route("/v1/sessions/{session}", end, methods=["DELETE"]),
             Route("/healthz", health),
+            Route("/livez", alive),
+            Route("/metrics", metrics),
             *dashboard_routes(database, secret),
             Route(
                 "/v1/messages/told",
@@ -279,6 +300,7 @@ def make_app(
         ],
         exception_handlers={
             _BadRequest: lambda _request, error: _refuse(400, str(error)),
+            OperationalError: lambda _request, _error: _refuse(503, "the database does not answer"),
             SessionOver: lambda _request, _error: _refuse(401, "the session is over"),
         },
         lifespan=lifespan,

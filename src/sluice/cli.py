@@ -62,7 +62,14 @@ async def serve(
     from .service import make_app
 
     async with open_tools(config, pins) as tools:
-        app = make_app(config, tools, database, os.environ["SLUICE_SECRET"], host=args.host)
+        app = make_app(
+            config,
+            tools,
+            database,
+            os.environ["SLUICE_SECRET"],
+            host=args.host,
+            metrics_key=os.environ.get("SLUICE_METRICS_KEY", ""),
+        )
         await uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port)).serve()
 
 
@@ -258,7 +265,9 @@ def _parser() -> argparse.ArgumentParser:
     pinner = commands.add_parser("pin", help="accept the tools, and block later changes")
     server = commands.add_parser("serve", help="protect many agents at once, over HTTP")
     server.add_argument("--host", default="127.0.0.1")
-    server.add_argument("--port", type=int, default=8321)
+    server.add_argument(
+        "--port", type=int, default=os.environ.get("PORT", 8321), help="default: $PORT or 8321"
+    )
     for command in (run, checker, pinner, server):
         command.add_argument("config", type=Path)
         command.set_defaults(handle=_serve if command is server else _use_config)

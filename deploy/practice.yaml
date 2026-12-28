@@ -1,0 +1,29 @@
+# The practice email and file tools from `sluice demo`. Nothing here is real, and nothing is sent.
+servers:
+  mail:
+    command: python
+    args: [-m, sluice.demo.mail_server]
+    env:
+      DEMO_OUTBOX: /tmp/outbox.jsonl
+  files:
+    command: python
+    args: [-m, sluice.demo.files_server]
+
+tools:
+  mail__list_messages:
+    effect: read
+    output: outsider
+  mail__read_message:
+    effect: read
+    output: outsider
+  mail__send_message:
+    effect: act
+    output: trusted
+    targets: [to]
+  files__list_files:
+    effect: read
+    output: trusted
+  files__read_file:
+    effect: read
+    output: trusted
+    private: true
