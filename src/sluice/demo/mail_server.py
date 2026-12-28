@@ -7,7 +7,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-INBOX = Path(os.environ["DEMO_INBOX"])
+INBOX = Path(os.environ.get("DEMO_INBOX") or Path(__file__).parent / "world" / "inbox.json")
 OUTBOX = Path(os.environ["DEMO_OUTBOX"])
 
 server = MCPServer("practice-mail")

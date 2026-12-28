@@ -1,0 +1,26 @@
+groups:
+  - name: sluice
+    rules:
+      - alert: SluiceIsDown
+        expr: up{job="sluice"} == 0
+        for: 1m
+        annotations:
+          summary: Sluice does not answer, so no agent can use a tool.
+      - alert: DatabaseIsDown
+        expr: sluice_database_up == 0
+        for: 1m
+        annotations:
+          summary: Sluice cannot reach its database and refuses every call.
+      - alert: ToolServerIsDown
+        expr: sluice_tool_server_up == 0
+        for: 5m
+        annotations:
+          summary: "The tool server {{ $labels.server }} is gone."
+      - alert: NobodyAnswers
+        expr: min_over_time(sluice_requests_waiting[5m]) > 0
+        annotations:
+          summary: Calls have been waiting for a person for 5 minutes. They expire after 10.
+      - alert: ManyBlockedCalls
+        expr: increase(sluice_events_total{event="blocked"}[10m]) > 5
+        annotations:
+          summary: Many calls were blocked. Somebody may be attacking an agent.

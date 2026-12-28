@@ -1,0 +1,19 @@
+# A free practice deployment on https://render.com: New > Blueprint, then pick this repository.
+# The free database is deleted after 30 days, and the free service sleeps when nobody uses it.
+services:
+  - type: web
+    name: sluice
+    runtime: docker
+    plan: free
+    healthCheckPath: /livez
+    envVars:
+      - key: SLUICE_DATABASE
+        fromDatabase: { name: sluice, property: connectionString }
+      - key: SLUICE_SECRET
+        generateValue: true
+      - key: SLUICE_METRICS_KEY
+        generateValue: true
+databases:
+  - name: sluice
+    plan: free
+    postgresMajorVersion: "17"

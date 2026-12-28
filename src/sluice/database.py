@@ -133,8 +133,16 @@ class SharedMarks:
 
 
 class Database:
-    def __init__(self, url: str, approval_ttl: float = 600) -> None:
-        self._pool = ConnectionPool(url, min_size=1, max_size=10, open=False)
+    def __init__(self, url: str, approval_ttl: float = 600, patience: float = 5) -> None:
+        self._pool = ConnectionPool(
+            url,
+            min_size=1,
+            max_size=10,
+            open=False,
+            timeout=patience,  # a call that waits longer than this is refused
+            # Notices when the database restarted, instead of failing once per connection.
+            check=ConnectionPool.check_connection,
+        )
         self._ttl = approval_ttl
         self.agents = Holders(self._pool, "agents")
         self.people = Holders(self._pool, "people")
@@ -281,6 +289,13 @@ class Database:
                 return False
             _append(db, session[0], state, {"request": key, "by": person})
             return True
+
+    def count_waiting(self) -> int:
+        with self._pool.connection(timeout=2) as db:
+            row = db.execute(
+                "SELECT count(*) FROM requests WHERE state = 'waiting' AND expires > now()"
+            ).fetchone()
+            return row[0] if row else 0
 
     def waiting(self) -> list[Request]:
         with self._requests() as db:

@@ -266,6 +266,8 @@ session. `DELETE /v1/sessions/<id>` ends a session early.
   arrive at another one, that counts as a restart, so send each session to the same gateway.
 - All agents use the same tool servers. A server that remembers things between calls can carry
   them from one agent to another.
+- [Running it](docs/running.md) covers the container, the cloud, monitoring, and what happens when
+  something is down.
 - There is no encryption built in. Put a proxy with TLS in front before using it over a network.
 
 ### Teams of agents
@@ -319,7 +321,9 @@ uv run python benchmark/speed.py  # what Sluice costs in time: docs/speed.md
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
 | `src/sluice/pins.py`, `src/sluice/keys.py` | Accepted tools, and the keys of their servers |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
+| `src/sluice/connection.py` | Reconnects to tool servers that went away |
 | `src/sluice/service.py`, `src/sluice/database.py` | The shared service and its PostgreSQL storage |
 | `src/sluice/people.py`, `src/sluice/dashboard/` | The dashboard. It has no build step |
 | `src/sluice/demo/` | The gullible agent, two practice servers and their fake data |
+| `Dockerfile`, `compose.yaml`, `deploy/` | The container, and monitoring with alerts |
 | `benchmark/` | The AgentDojo measurement |

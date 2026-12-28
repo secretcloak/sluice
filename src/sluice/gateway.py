@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, closing
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -21,6 +23,7 @@ from . import __version__
 from .approvals import Approvals, Request
 from .audit import AuditLog
 from .config import Config, ConfigError, RemoteServer, ServerSpec
+from .connection import Connection, Open
 from .engine import Decision, Session, Verdict
 from .keys import Keys
 from .marks import SavedMarks
@@ -28,6 +31,7 @@ from .pins import Definitions, refused
 from .text import leaves
 
 SEPARATOR = "__"
+logger = logging.getLogger(__name__)
 
 
 def error_result(message: str) -> types.CallToolResult:
@@ -51,16 +55,18 @@ class Tools:
     """The tools of every upstream server, renamed to `<server>__<tool>`."""
 
     def __init__(self, keys: Keys | None = None) -> None:
-        self._tools: dict[str, tuple[Client, types.Tool]] = {}
+        self._tools: dict[str, tuple[Client | Connection, types.Tool]] = {}
         self._keys = keys or Keys()
         # Tools that the agent may not see or call, and why.
         self.refused: dict[str, str] = {}
+        self.servers: dict[str, Client | Connection] = {}
 
     def __contains__(self, name: str) -> bool:
         return name in self._tools
 
-    async def add_server(self, name: str, client: Client) -> None:
+    async def add_server(self, name: str, client: Client | Connection) -> None:
         """Register every tool that a connected server offers."""
+        self.servers[name] = client
         cursor = None
         while True:
             page = await client.list_tools(cursor=cursor)
@@ -86,10 +92,17 @@ class Tools:
 
     def definitions(self) -> Definitions:
         """Everything each server says about its tools, by the name the agent sees."""
-        return {
-            name: tool.model_dump(mode="json", by_alias=True, exclude_none=True, exclude={"name"})
-            for name, (_, tool) in sorted(self._tools.items())
-        }
+        return {name: _definition(tool) for name, (_, tool) in sorted(self._tools.items())}
+
+    def connected(self) -> dict[str, bool]:
+        return {name: getattr(server, "connected", True) for name, server in self.servers.items()}
+
+    def compare(self, server: str, offered: list[types.Tool]) -> None:
+        """A server came back. Its tools must still be the ones the agents were told about."""
+        now = {f"{server}{SEPARATOR}{tool.name}": _definition(tool) for tool in offered}
+        for name, (client, tool) in self._tools.items():
+            if client is self.servers[server] and now.get(name) != _definition(tool):
+                self.refused.setdefault(name, "its server changed it while Sluice was running")
 
     def schemas(self) -> dict[str, dict[str, Any]]:
         """The input schema of every tool, by the name the agent sees."""
@@ -101,6 +114,10 @@ class Tools:
             for exposed, (_, tool) in sorted(self._tools.items())
             if exposed not in self.refused
         ]
+
+
+def _definition(tool: types.Tool) -> dict[str, Any]:
+    return tool.model_dump(mode="json", by_alias=True, exclude_none=True, exclude={"name"})
 
 
 class ApprovalStore(Protocol):
@@ -120,10 +137,17 @@ class Gateway:
     """Decides about the calls of one agent session, and passes on the ones that may go ahead."""
 
     def __init__(
-        self, tools: Tools, session: Session, approvals: ApprovalStore, log: Log, key: str
+        self,
+        tools: Tools,
+        session: Session,
+        approvals: ApprovalStore,
+        log: Log,
+        key: str,
+        checked: Callable[[float, bool], None] = lambda _seconds, _failed: None,
     ) -> None:
         self._tools, self._session = tools, session
         self._approvals, self._log, self._key = approvals, log, key
+        self._checked = checked  # told how long each decision took, and whether it failed
         # Calls may arrive at the same time, but the session changes one step at a time.
         self._lock = asyncio.Lock()
 
@@ -132,7 +156,16 @@ class Gateway:
             return error_result(f"Unknown tool: {name}")
         # Deciding reads and writes a database, so it runs beside the event loop.
         async with self._lock:
-            refusal = await asyncio.to_thread(self._review, name, arguments)
+            start, failed = time.perf_counter(), False
+            try:
+                refusal = await asyncio.to_thread(self._review, name, arguments)
+            except SessionMoved:
+                raise
+            except Exception:  # for example, the database is down
+                logger.exception("a call could not be checked")
+                refusal = "Sluice could not check this call, so it was not made. Try again later."
+                failed = True
+            self._checked(time.perf_counter() - start, failed)
         if refusal:
             return error_result(refusal)
         result = await self._tools.call(name, arguments)
@@ -141,6 +174,9 @@ class Gateway:
                 await asyncio.to_thread(self._remember, name, arguments, result)
             except SessionMoved:
                 return error_result("The call was made, but its result can no longer be shown.")
+            except Exception:  # what is not remembered must not be read
+                logger.exception("a result could not be recorded")
+                return error_result("The call was made, but Sluice could not record its result.")
         return result
 
     async def tell(self, text: str) -> bool:
@@ -218,23 +254,29 @@ def mcp_server(tools: Tools, call: Call) -> Server[Any]:
     return Server("sluice", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)
 
 
-async def _connect(spec: ServerSpec, keys: Keys, stack: AsyncExitStack) -> Client:
+def _opener(spec: ServerSpec, keys: Keys) -> Open:
+    """How to connect to a server, as often as needed. Its keys are read only once."""
     if isinstance(spec, RemoteServer):
         headers = {name: keys.fill(value) for name, value in spec.headers.items()}
-        # Tools can take long to answer.
-        http = httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30, read=300))
-        await stack.enter_async_context(http)
-        client = Client(streamable_http_client(spec.url, http_client=http))
-    else:
-        client = Client(
-            StdioServerParameters(
-                command=spec.command,
-                args=[keys.fill(arg) for arg in spec.args],
-                env={name: keys.fill(value) for name, value in spec.env.items()},
-                cwd=spec.cwd,
-            )
-        )
-    return await stack.enter_async_context(client)
+
+        @asynccontextmanager
+        async def remote() -> AsyncIterator[Client]:
+            # Tools can take long to answer.
+            timeout = httpx2.Timeout(30, read=300)
+            async with (
+                httpx2.AsyncClient(headers=headers, timeout=timeout) as http,
+                Client(streamable_http_client(spec.url, http_client=http)) as client,
+            ):
+                yield client
+
+        return remote
+    server = StdioServerParameters(
+        command=spec.command,
+        args=[keys.fill(arg) for arg in spec.args],
+        env={name: keys.fill(value) for name, value in spec.env.items()},
+        cwd=spec.cwd,
+    )
+    return lambda: Client(server)
 
 
 @asynccontextmanager
@@ -247,15 +289,15 @@ async def open_tools(config: Config, pins: Definitions | None = None) -> AsyncIt
     tools = Tools(keys)
     async with AsyncExitStack() as stack:
         for name, spec in config.servers.items():
+            connection = Connection(name, _opener(spec, keys))
             try:
-                client = await _connect(spec, keys, stack)
-            except ConfigError:
-                raise
+                await stack.enter_async_context(connection)
             except Exception as error:
                 remote = isinstance(spec, RemoteServer)
                 address = spec.url if remote else " ".join([spec.command, *spec.args])
                 raise ConfigError(f"server {name!r} did not start: {address}") from error
-            await tools.add_server(name, client)
+            connection.on_return = partial(tools.compare, name)
+            await tools.add_server(name, connection)
         config.check_against(tools.schemas())
         definitions = tools.definitions()
         for name, definition in definitions.items():

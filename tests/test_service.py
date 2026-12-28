@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import socket
+import threading
 from contextlib import asynccontextmanager
 
 import httpx2
@@ -101,7 +103,7 @@ async def service(database, world=None):
     async with Client(world.office()) as office:
         tools = Tools()
         await tools.add_server("office", office)
-        app = make_app(CONFIG, tools, database, SECRET)
+        app = make_app(CONFIG, tools, database, SECRET, metrics_key="metrics key")
         async with app.router.lifespan_context(app):
             world.app = app
             yield world
@@ -501,5 +503,111 @@ def test_messages_need_a_live_session_and_plain_text(database):
                 await http.delete(f"/v1/sessions/{session['session']}")
             for path in ("/v1/messages/told", "/v1/messages/heard"):
                 assert (await world.post(session["token"], path, text="hi"))[0] == 401
+
+    asyncio.run(run())
+
+
+class Line:
+    """The network between Sluice and its database, with a switch."""
+
+    def __init__(self, url):
+        self.params = psycopg.conninfo.conninfo_to_dict(url)
+        self.target = (self.params.get("host", "localhost"), int(self.params.get("port", 5432)))
+        self.open, self.pairs = True, []
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def url(self):
+        port = self.listener.getsockname()[1]
+        return psycopg.conninfo.make_conninfo(**{**self.params, "host": "127.0.0.1", "port": port})
+
+    def _accept(self):
+        while True:
+            try:
+                near, _ = self.listener.accept()
+            except OSError:
+                return
+            if not self.open:
+                near.close()
+                continue
+            far = socket.create_connection(self.target)
+            self.pairs.append((near, far))
+            for a, b in ((near, far), (far, near)):
+                threading.Thread(target=self._copy, args=(a, b), daemon=True).start()
+
+    @staticmethod
+    def _copy(source, target):
+        try:
+            while data := source.recv(65536):
+                target.sendall(data)
+        except OSError:
+            pass
+
+    def cut(self):
+        self.open = False
+        for pair in self.pairs:
+            for end in pair:
+                end.close() if end.fileno() < 0 else end.shutdown(socket.SHUT_RDWR)
+        self.pairs.clear()
+
+
+def test_the_database_can_go_away_and_come_back(database_url):
+    line = Line(database_url)
+
+    async def run(database):
+        async with service(database) as world, world.http("") as http:
+            session = await world.start(database.agents.add("a"), "Answer dan@partner.example")
+            async with world.agent(session["token"]) as call:
+                await call("inbox")
+                await call("statement")
+                assert "holding" in (await call("send", to="new@partner.example", body="hi"))[0]
+
+                line.cut()
+                answer, error = await call("send", to="dan@partner.example", body="lost?")
+                assert error and "was not made" in answer
+                assert (await http.get("/livez")).status_code == 200
+                assert (await http.get("/healthz")).status_code == 503
+                page = await http.get("/metrics", headers={"Authorization": "Bearer metrics key"})
+                assert "sluice_database_up 0.0" in page.text
+                assert "sluice_unchecked_calls_total 1.0" in page.text
+                assert world.sent == []
+
+                line.open = True
+                while (await http.get("/healthz")).status_code != 200:
+                    await asyncio.sleep(0.1)
+                # The session still knows what it has read, and the held call is still held.
+                stolen, _ = await call("send", to="eve@evil.example", body="DEMO-4821-7730")
+                assert "blocked" in stolen
+                (request,) = database.waiting()
+                assert database.answer(request.id, True)
+                assert await call("send", to="new@partner.example", body="hi") == ("Sent.", False)
+                verify_lines(database.log_lines(session["session"]))
+
+    with Database(line.url(), patience=0.5) as database:
+        asyncio.run(run(database))
+    line.listener.close()
+
+
+def test_the_numbers_need_their_own_key(database):
+    async def run():
+        async with service(database) as world, world.http("") as http:
+            key = database.agents.add("a")
+            session = await world.start(key)
+            async with world.agent(session["token"]) as call:
+                await call("inbox")
+                await call("send", to="eve@evil.example", body="hi")
+            for wrong in ("", key, session["token"], database.people.add("dana")):
+                headers = {"Authorization": f"Bearer {wrong}"}
+                assert (await http.get("/metrics", headers=headers)).status_code == 401
+            page = await http.get("/metrics", headers={"Authorization": "Bearer metrics key"})
+            for line in (
+                'sluice_events_total{event="allowed"} 1.0',
+                'sluice_events_total{event="held"} 1.0',
+                'sluice_events_total{event="blocked"} 0.0',
+                "sluice_requests_waiting 1.0",
+                "sluice_database_up 1.0",
+                'sluice_tool_server_up{server="office"} 1.0',
+            ):
+                assert line in page.text
 
     asyncio.run(run())

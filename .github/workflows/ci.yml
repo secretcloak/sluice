@@ -58,4 +58,20 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install uv
       - run: uv sync --locked
-      - run: uv run pytest tests/test_service.py
+      - run: uv run pytest tests/test_service.py tests/test_marks.py
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for name in POSTGRES_PASSWORD SLUICE_SECRET SLUICE_METRICS_KEY; do
+            echo "$name=$(openssl rand -hex 24)"
+          done > .env
+      - run: docker compose up -d --wait
+      - run: docker compose exec -T sluice sluice agent add helper
+      - run: curl --fail --silent --show-error http://127.0.0.1:8321/healthz
+      - run: docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+      - if: failure()
+        run: docker compose logs
