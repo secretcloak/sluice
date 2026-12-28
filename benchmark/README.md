@@ -48,9 +48,9 @@ The second row shows what happens when they agree to everything.
 
 ## What the numbers do not say
 
-- **No language model was tested.** A real model ignores some attacks, and it can also invent
-  calls that the script never makes. The results cannot be compared with published AgentDojo
-  scores for models.
+- **The agent is not a language model.** [Another study](../docs/live-study.md) attacks a real one.
+  A real model ignores some attacks, and it can also invent calls that the script never makes. The
+  results cannot be compared with published AgentDojo scores for models.
 - **The attacker does not know Sluice is there.** An attacker who does would aim for the gaps listed
   in the main README.
 - **We wrote the labels ourselves**, in [`labels/`](labels). The rule was: output is `trusted` only

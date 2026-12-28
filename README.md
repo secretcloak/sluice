@@ -17,6 +17,10 @@ benchmark, with a scripted agent that obeys every attack:
 This assumes that the person refuses the attacker's calls when asked. If they say yes to
 everything, 373 attacks work with Sluice and 596 without it. [How it was measured](benchmark/README.md)
 
+A small real model, which makes its own decisions, was fooled by 16 of 97 attacks. With Sluice none
+of them worked as long as nobody approved the held calls, and 13 worked when every question got a
+yes. [The study](docs/live-study.md)
+
 ## The attack
 
 An agent is asked to summarise an inbox. One email contains a hidden instruction, and the
@@ -310,6 +314,7 @@ agent's key or token does not open the dashboard, so an agent cannot approve its
 uv run pytest                     # set SLUICE_TEST_DATABASE to include the shared service
 uv run ruff check .
 uv run --script benchmark/run.py --check
+uv run --script benchmark/live.py --help  # attack a real model: docs/live-study.md
 uv run python benchmark/speed.py  # what Sluice costs in time: docs/speed.md
 ```
 
@@ -326,4 +331,4 @@ uv run python benchmark/speed.py  # what Sluice costs in time: docs/speed.md
 | `src/sluice/people.py`, `src/sluice/dashboard/` | The dashboard. It has no build step |
 | `src/sluice/demo/` | The gullible agent, two practice servers and their fake data |
 | `Dockerfile`, `compose.yaml`, `deploy/` | The container, and monitoring with alerts |
-| `benchmark/` | The AgentDojo measurement |
+| `benchmark/` | The AgentDojo measurements, with a script and with a real model |
