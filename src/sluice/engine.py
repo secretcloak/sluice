@@ -6,7 +6,12 @@ produces the same decisions.
 
 The idea: once a session has read text that an outsider could have written, assume the
 model may be following that outsider's orders. From then on, an action may only go to a
-destination that somebody trustworthy named.
+destination that somebody trustworthy named, and private data only leaves if a person agrees.
+
+                          destination named by       destination named by
+                          someone trustworthy        nobody trustworthy
+    no outsider text      allow                      allow (private data: ask)
+    outsider text read    allow (private data: ask)  ask (private data: block)
 """
 
 from __future__ import annotations
@@ -16,19 +21,21 @@ from enum import StrEnum
 from typing import Any
 
 from .config import Config, Effect, Output
+from .leaks import PrivateText, variants
 from .text import leaves, mentions, normalise, target_allowed
 
 
 class Verdict(StrEnum):
     ALLOW = "allow"
     ASK = "ask"  # a person has to decide
+    BLOCK = "block"  # nobody gets to wave this through
 
 
 @dataclass(frozen=True)
 class Decision:
     verdict: Verdict
     reason: str
-    # Which arguments nobody trustworthy vouched for, and which outsider results contain them.
+    # Which arguments nobody trustworthy vouched for, and which results the decision rests on.
     # Values are left out, so a decision is safe to show to the model and to write to a log.
     arguments: tuple[str, ...] = ()
     sources: tuple[str, ...] = ()
@@ -50,6 +57,7 @@ class Session:
     # a hijacked agent would lie about it.
     task: str = ""
     _results: list[_Result] = field(default_factory=list, init=False)
+    _private: dict[str, PrivateText] = field(default_factory=dict, init=False)
     # What the agent passed to tools after it read outsider text.
     _said: list[str] = field(default_factory=list, init=False)
 
@@ -61,8 +69,10 @@ class Session:
         if self._read_outsider_text():
             self._said.append(normalise("\n".join(leaves(arguments))))
         ref = f"{tool}#{len(self._results) + 1}"
-        output = self.config.rule_for(tool).output
-        self._results.append(_Result(ref, normalise(text), output, len(self._said)))
+        rule = self.config.rule_for(tool)
+        self._results.append(_Result(ref, normalise(text), rule.output, len(self._said)))
+        if rule.private:
+            self._private[ref] = PrivateText(text, known=self.task)
         return ref
 
     def decide(self, tool: str, arguments: dict[str, Any]) -> Decision:
@@ -73,20 +83,36 @@ class Session:
         names = arguments if rule.targets is None else rule.targets
         targets = [(name, value) for name in names for value in leaves(arguments.get(name))]
         unvouched = [(name, value) for name, value in targets if not self._vouched(value)]
-        # An action without any destination cannot be vouched for, so it falls through.
-        if targets and not unvouched:
+        # An action without any destination cannot be vouched for.
+        vouched = bool(targets) and not unvouched
+        outsider = self._read_outsider_text()
+        leaked = self._leaked(arguments, rule.targets or ())
+        where = tuple(dict.fromkeys(name for name, _ in unvouched))
+
+        if vouched and not (leaked and outsider):
             return Decision(Verdict.ALLOW, "a trusted source named every destination")
-        if not self._read_outsider_text():
+        if vouched:
+            reason = "it carries private data, and outsider text has been read"
+            return Decision(Verdict.ASK, reason, where, leaked)
+        if leaked and outsider:
+            reason = (
+                "it carries private data to a destination that no trusted source named, "
+                "after outsider text was read"
+            )
+            return Decision(Verdict.BLOCK, reason, where, leaked)
+        if leaked:
+            reason = "it carries private data to a destination that no trusted source named"
+            return Decision(Verdict.ASK, reason, where, leaked)
+        if not outsider:
             return Decision(Verdict.ALLOW, "no outsider text has been read")
 
-        sources = {ref for _, value in unvouched for ref in self._outsiders_naming(value)}
+        sources = {ref for _, value in unvouched for ref in self._naming(value, Output.OUTSIDER)}
         reason = (
             "its destination comes from text an outsider could have written"
             if sources
             else "outsider text has been read, and no trusted source named the destination"
         )
-        arguments_named = tuple(dict.fromkeys(name for name, _ in unvouched))
-        return Decision(Verdict.ASK, reason, arguments_named, tuple(sorted(sources)))
+        return Decision(Verdict.ASK, reason, where, tuple(sorted(sources)))
 
     def _read_outsider_text(self) -> bool:
         return any(result.output is Output.OUTSIDER for result in self._results)
@@ -107,10 +133,26 @@ class Session:
             )
         )
 
-    def _outsiders_naming(self, value: str) -> list[str]:
+    def _leaked(self, arguments: dict[str, Any], targets: tuple[str, ...]) -> tuple[str, ...]:
+        """The private results that this call would carry out."""
+        if not self._private:
+            return ()
+        # An address copied whole from a private file is a destination, not a leak. An address
+        # with private data packed into it is not a whole copy of anything, so it still counts.
+        text = "\n".join(
+            value
+            for name, argument in arguments.items()
+            for value in leaves(argument)
+            if name not in targets or not self._naming(value)
+        )
+        forms = variants(text)
+        return tuple(ref for ref, private in self._private.items() if private.found_in(forms))
+
+    def _naming(self, value: str, output: Output | None = None) -> list[str]:
+        """The results that contain this value as a whole item."""
         value = normalise(value)
         return [
             result.ref
             for result in self._results
-            if result.output is Output.OUTSIDER and mentions(result.text, value)
+            if (output is None or result.output is output) and mentions(result.text, value)
         ]

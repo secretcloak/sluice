@@ -52,24 +52,30 @@ the result is the same on every run and a defence is tested against the worst ca
 
 ## How it decides
 
-Sluice does not try to recognise malicious text. It asks who chose the destination.
+Sluice does not try to recognise malicious text. It asks who chose the destination, and
+whether private data is on its way out. Tools that only read are always allowed. For a tool that
+acts:
 
-1. Until the agent reads text an outsider could have written, every call goes through.
-2. After that, tools that only read still work.
-3. A tool that acts may only reach a destination that someone trustworthy named: the user's
-   request, your allow list, or the output of a tool you labelled as trusted.
-4. Anything else is stopped, and the agent is told why.
+| | Someone trustworthy named the destination | Nobody trustworthy did |
+| --- | --- | --- |
+| **No outsider text read yet** | allow | allow, but ask if it carries private data |
+| **Outsider text has been read** | allow, but ask if it carries private data | ask, but block if it carries private data |
 
-No language model takes part, so the same session always gives the same decisions, and there
-is no model to talk round.
+"Someone trustworthy" is the user's request, your allow list, or the output of a tool you
+labelled as trusted. "Ask" means a person has to agree. Until approvals exist, it is refused.
 
-What it does not do yet:
+Private data is recognised when it is copied, reformatted, or encoded as base64, hex or URL
+text. No language model takes part, so the same session always gives the same decisions, and
+there is no model to talk round.
 
-- It checks where an action lands, not what it carries. Private data can still go to a trusted
-  destination.
-- It watches one session. An order saved by one session and read by the next is not noticed
-  unless the tool that returns it is labelled `outsider`.
-- It believes your labels. A tool that returns text other people can edit has to be labelled
+What it cannot do:
+
+- **Recognise private data in other words.** If the model rewords or translates it, or sends it
+  a few characters at a time, the scanner misses it. It is then still held if the destination
+  is unknown, but it goes through if the destination is trusted.
+- **Follow an order from one session to the next**, unless the tool that returns the saved text
+  is labelled `outsider`.
+- **Correct a wrong label.** A tool that returns text other people can edit has to be labelled
   `outsider`.
 
 ## The gateway
@@ -116,7 +122,8 @@ address itself can carry data out.
 
 | Path | What it is |
 | --- | --- |
-| `src/sluice/engine.py` | The rules above |
+| `src/sluice/engine.py` | The table above |
+| `src/sluice/leaks.py` | Recognises copies of private data |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
 | `demo/agent.py` | The agent that believes everything it reads |
 | `demo/mail_server.py`, `demo/files_server.py` | Practice tools, connected through [MCP](https://modelcontextprotocol.io) |
