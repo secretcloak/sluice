@@ -60,11 +60,26 @@ servers:
   files:
     command: python
     args: [-m, demo.files_server]
+
+tools:
+  files__list_files:
+    effect: read        # "read" changes nothing; "act" changes or sends something
+    output: trusted     # "outsider" if someone else could have written the text
+  files__read_file:
+    effect: read
+    output: trusted
+    private: true       # what it returns must not leak
 ```
 
 ```
-uv run sluice run sluice.yaml
+uv run sluice check sluice.yaml   # show how every tool is labelled
+uv run sluice run sluice.yaml     # serve an agent
 ```
+
+An `act` tool can also list its `targets`: the arguments that decide where the action lands,
+such as a recipient. A tool with no label counts as risky: it acts, every argument is a
+target, and its output may come from an outsider. A misspelt label stops Sluice from
+starting, because a label that matches nothing protects nothing.
 
 | Path | What it is |
 | --- | --- |

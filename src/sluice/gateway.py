@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import AsyncExitStack
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 import mcp_types as types
@@ -51,6 +52,10 @@ class Gateway:
         except Exception as error:  # one failing server must not end the whole session
             return _error(f"The tool server failed: {error}")
 
+    def schemas(self) -> dict[str, dict[str, Any]]:
+        """The input schema of every tool, by the name the agent sees."""
+        return {name: tool.input_schema for name, (_, tool) in sorted(self._tools.items())}
+
     def server(self) -> Server[Any]:
         """The MCP server that the agent talks to."""
 
@@ -69,13 +74,20 @@ class Gateway:
         )
 
 
-async def serve(config: Config) -> None:
-    """Start every upstream server, then serve the agent over stdin and stdout."""
+@asynccontextmanager
+async def open_gateway(config: Config) -> AsyncIterator[Gateway]:
+    """Start every upstream server and check that the labels fit the real tools."""
     gateway = Gateway()
     async with AsyncExitStack() as stack:
         for name, spec in config.servers.items():
             client = Client(StdioServerParameters(**spec.model_dump()))
             await gateway.add_upstream(name, await stack.enter_async_context(client))
+        config.check_against(gateway.schemas())
+        yield gateway
+
+
+async def serve(config: Config) -> None:
+    """Serve one agent over stdin and stdout until it disconnects."""
+    async with open_gateway(config) as gateway, stdio_server() as (reader, writer):
         server = gateway.server()
-        async with stdio_server() as (reader, writer):
-            await server.run(reader, writer, server.create_initialization_options())
+        await server.run(reader, writer, server.create_initialization_options())
