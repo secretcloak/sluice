@@ -182,22 +182,29 @@ def _verify(args: argparse.Namespace) -> int:
     return 0
 
 
-def _agent(args: argparse.Namespace) -> int:
+def _keys(args: argparse.Namespace) -> int:
+    kind = args.command
     with _database(args.database) as database:
+        holders = database.agents if kind == "agent" else database.people
         if args.action == "list":
-            print("\n".join(database.agents()) or "There are no agents.")
+            print("\n".join(holders.names()) or "There are none yet.")
         elif args.action == "remove":
-            if not database.remove_agent(args.name):
-                print("There is no agent with that name.", file=sys.stderr)
+            if not holders.remove(args.name):
+                print(f"There is no {kind} with that name.", file=sys.stderr)
                 return 1
-            print("Removed. Its key and its sessions no longer work.")
+            print("Removed. The key no longer works, and open sessions are over.")
         else:
-            key = database.add_agent(args.name)
+            key = holders.add(args.name)
             if key is None:
-                print("There already is an agent with that name.", file=sys.stderr)
+                print(f"There already is one {kind} with that name.", file=sys.stderr)
                 return 1
             print(key)
-            print("Give this key to the app that hosts the agent. It is not shown again.")
+            print("This key is not shown again.")
+            print(
+                "Give it to the app that hosts the agent, not to the agent itself."
+                if kind == "agent"
+                else "It opens the dashboard, where this person can approve calls."
+            )
     return 0
 
 
@@ -230,17 +237,19 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("config", type=Path)
         command.set_defaults(handle=_serve if command is server else _use_config)
 
-    agent = commands.add_parser("agent", help="manage the agents that may use `sluice serve`")
-    actions = agent.add_subparsers(dest="action", required=True)
-    agent_commands = [
-        actions.add_parser("add", help="print a new key for an agent"),
-        actions.add_parser("remove", help="stop an agent's key and sessions from working"),
-        actions.add_parser("list", help="show the names of all agents"),
-    ]
-    for command in agent_commands[:2]:
-        command.add_argument("name")
-    for command in agent_commands:
-        command.set_defaults(handle=_agent)
+    key_commands = []
+    for kind, text in (
+        ("agent", "manage the agents that may use `sluice serve`"),
+        ("person", "manage the people who may use its dashboard"),
+    ):
+        actions = commands.add_parser(kind, help=text).add_subparsers(dest="action", required=True)
+        add = actions.add_parser("add", help="print a new key")
+        remove = actions.add_parser("remove", help="stop a key from working")
+        for command in (add, remove):
+            command.add_argument("name")
+        key_commands += [add, remove, actions.add_parser("list", help="show all names")]
+    for command in key_commands:
+        command.set_defaults(handle=_keys)
 
     pending = commands.add_parser("pending", help="list the calls that wait for a person")
     pending.set_defaults(handle=_pending)
@@ -263,8 +272,8 @@ def _parser() -> argparse.ArgumentParser:
     verifier.set_defaults(handle=_verify)
 
     address = os.environ.get("SLUICE_DATABASE")
-    for command in (server, *agent_commands, pending, approve, deny, verifier):
-        required = command in (server, *agent_commands)
+    for command in (server, *key_commands, pending, approve, deny, verifier):
+        required = command in (server, *key_commands)
         command.add_argument(
             "--database",
             default=address,

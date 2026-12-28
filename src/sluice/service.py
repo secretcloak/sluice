@@ -28,6 +28,7 @@ from .config import Config
 from .database import Database, StoredSession
 from .engine import Session
 from .gateway import Gateway, SessionMoved, Tools, error_result, mcp_server
+from .people import dashboard_routes
 
 MIN_SECRET = 32
 _AUDIENCE = "sluice"
@@ -153,7 +154,7 @@ def make_app(
 
     async def agent_of(request: Request) -> str | None:
         key = _bearer(request)
-        return await asyncio.to_thread(database.agent_with_key, key) if key else None
+        return await asyncio.to_thread(database.agents.with_key, key) if key else None
 
     async def start(request: Request) -> Response:
         agent = await agent_of(request)
@@ -200,6 +201,7 @@ def make_app(
             Route("/v1/sessions", start, methods=["POST"]),
             Route("/v1/sessions/{session}", end, methods=["DELETE"]),
             Route("/healthz", health),
+            *dashboard_routes(database, secret),
             Route("/mcp", _NeedsSession(mcp_app, sessions)),
         ],
         lifespan=lifespan,

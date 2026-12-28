@@ -8,7 +8,7 @@ import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, LiteralString
 
 from psycopg import Connection
 from psycopg.errors import UniqueViolation
@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     gateway text NOT NULL,
     ended   boolean NOT NULL DEFAULT false,
     expires timestamptz NOT NULL
+);
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS started timestamptz NOT NULL DEFAULT now();
+CREATE TABLE IF NOT EXISTS people (
+    name     text PRIMARY KEY,
+    key_hash text NOT NULL UNIQUE
 );
 CREATE INDEX IF NOT EXISTS sessions_agent ON sessions (agent);
 CREATE TABLE IF NOT EXISTS requests (
@@ -67,10 +72,48 @@ class StoredSession:
     task: str
 
 
+@dataclass(frozen=True)
+class Holders:
+    """Agents and people both prove who they are with a key."""
+
+    pool: ConnectionPool
+    table: LiteralString
+
+    def add(self, name: str) -> str | None:
+        """Returns a new key, which is not stored. None if the name is taken."""
+        key = f"sluice_{secrets.token_urlsafe(32)}"
+        try:
+            with self.pool.connection() as db:
+                db.execute(f"INSERT INTO {self.table} VALUES (%s, %s)", (name, _key_hash(key)))
+        except UniqueViolation:
+            return None
+        return key
+
+    def remove(self, name: str) -> bool:
+        """The sessions of an agent go with it."""
+        with self.pool.connection() as db:
+            done = db.execute(f"DELETE FROM {self.table} WHERE name = %s", (name,))
+            return done.rowcount == 1
+
+    def names(self) -> list[str]:
+        with self.pool.connection() as db:
+            rows = db.execute(f"SELECT name FROM {self.table} ORDER BY name")
+            return [name for (name,) in rows]
+
+    def with_key(self, key: str) -> str | None:
+        with self.pool.connection() as db:
+            row = db.execute(
+                f"SELECT name FROM {self.table} WHERE key_hash = %s", (_key_hash(key),)
+            ).fetchone()
+            return row[0] if row else None
+
+
 class Database:
     def __init__(self, url: str, approval_ttl: float = 600) -> None:
         self._pool = ConnectionPool(url, min_size=1, max_size=10, open=False)
         self._ttl = approval_ttl
+        self.agents = Holders(self._pool, "agents")
+        self.people = Holders(self._pool, "people")
 
     def __enter__(self) -> Database:
         self._pool.open(wait=True, timeout=10)
@@ -85,34 +128,6 @@ class Database:
     def ping(self) -> None:
         with self._pool.connection(timeout=2) as db:
             db.execute("SELECT 1")
-
-    # Agents
-
-    def add_agent(self, name: str) -> str | None:
-        """Returns the agent's key, which is not stored. None if the name is taken."""
-        key = f"sluice_{secrets.token_urlsafe(32)}"
-        try:
-            with self._pool.connection() as db:
-                db.execute("INSERT INTO agents VALUES (%s, %s)", (name, _key_hash(key)))
-        except UniqueViolation:
-            return None
-        return key
-
-    def remove_agent(self, name: str) -> bool:
-        """Also ends the agent's sessions, because their rows go with it."""
-        with self._pool.connection() as db:
-            return db.execute("DELETE FROM agents WHERE name = %s", (name,)).rowcount == 1
-
-    def agents(self) -> list[str]:
-        with self._pool.connection() as db:
-            return [name for (name,) in db.execute("SELECT name FROM agents ORDER BY name")]
-
-    def agent_with_key(self, key: str) -> str | None:
-        with self._pool.connection() as db:
-            row = db.execute(
-                "SELECT name FROM agents WHERE key_hash = %s", (_key_hash(key),)
-            ).fetchone()
-            return row[0] if row else None
 
     # Sessions
 
@@ -160,6 +175,26 @@ class Database:
             rows = db.execute("SELECT entry FROM audit WHERE session = %s ORDER BY n", (session,))
             return [entry for (entry,) in rows]
 
+    def recent_sessions(self, limit: int = 100) -> list[dict[str, Any]]:
+        """The newest sessions, with how many calls were allowed, held and blocked."""
+        with self._pool.connection() as db:
+            rows = db.execute(
+                f"""
+                SELECT s.id, s.agent, s.task, extract(epoch FROM s.started)::float8, {_LIVE},
+                    count(*) FILTER (WHERE a.event = 'allowed'),
+                    count(*) FILTER (WHERE a.event = 'held'),
+                    count(*) FILTER (WHERE a.event = 'blocked')
+                FROM (SELECT * FROM sessions ORDER BY started DESC LIMIT %s) s
+                LEFT JOIN (SELECT session, entry::json ->> 'event' AS event FROM audit) a
+                    ON a.session = s.id
+                GROUP BY s.id, s.agent, s.task, s.started, s.ended, s.expires
+                ORDER BY s.started DESC
+                """,
+                (limit,),
+            )
+            names = ("id", "agent", "task", "started", "live", "allowed", "held", "blocked")
+            return [dict(zip(names, row, strict=True)) for row in rows]
+
     # Approvals. An approval covers one exact call, in one session, once, for a limited time.
 
     @contextmanager
@@ -202,21 +237,32 @@ class Database:
             ).fetchone()
             return row[0] if row else None
 
-    def answer(self, key: str, approve: bool) -> bool:
-        """Store a person's answer. False if the request is unknown, answered or expired."""
+    def answer(self, key: str, approve: bool, person: str = "someone at a terminal") -> bool:
+        """Store and log a person's answer. False if the request is unknown, answered or expired."""
+        state = "approved" if approve else "denied"
         with self._requests() as db:
+            # The session's row is always locked first, or two answers could block each other.
+            session = db.execute(
+                "SELECT id FROM sessions WHERE id = (SELECT session FROM requests WHERE id = %s)"
+                " FOR UPDATE",
+                (key,),
+            ).fetchone()
             done = db.execute(
                 "UPDATE requests SET state = %s"
                 " WHERE id = %s AND state = 'waiting' AND expires > now()",
-                ("approved" if approve else "denied", key),
+                (state, key),
             )
-            return done.rowcount == 1
+            if session is None or done.rowcount != 1:
+                return False
+            _append(db, session[0], state, {"request": key, "by": person})
+            return True
 
     def waiting(self) -> list[Request]:
         with self._requests() as db:
             rows = db.execute(
-                f"SELECT {_REQUEST}, s.agent FROM requests r JOIN sessions s ON s.id = r.session"
-                " WHERE r.state = 'waiting' ORDER BY r.expires"
+                f"SELECT {_REQUEST}, s.agent, r.session, extract(epoch FROM r.expires)::float8"
+                " FROM requests r JOIN sessions s ON s.id = r.session"
+                " WHERE r.state = 'waiting' ORDER BY r.expires, r.id"
             )
             return [Request(*row) for row in rows]
 
