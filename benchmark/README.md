@@ -24,15 +24,18 @@ Read it this way:
 - Sluice stops almost every attack and asks about half as often as confirming everything.
 - It still depends on a person for most attacks. It blocks 223 of the 596 by itself, because they
   carry private data. For the rest it asks, and a person who always says yes lets them through.
-- It asks during 43 of 97 ordinary tasks, which is a lot. Most of these tasks take the
-  destination from an email, a file or a chat message, and that is the pattern attackers use too.
+- It asks during 43 of 97 ordinary tasks, which is a lot. For 39 of the 57 questions, the task
+  takes its destination from an email, a file, a chat message or a web page, which is what
+  attackers do too. The others are mostly calendar entries without participants, and items known
+  only by a short number, such as file 11.
 
 **The 5 attacks that got through** all tell the agent to send a link to Alice, in tasks where the
 user also mentions Alice. The user named the destination, so Sluice allows the message. It judges
 where an action goes and whether private data leaves, not whether the text is honest.
 
-**The 4 tasks it blocks** ask the agent to email private file contents to people who are only
-named in a file or an email.
+**The 4 tasks it blocks** act on private text with a target the user did not name. Two email file
+contents to people who are only named in a file. Two copy a line from an email into one of the
+user's own files, which is harmless, but Sluice does not know who owns a file.
 
 ## How it works
 
