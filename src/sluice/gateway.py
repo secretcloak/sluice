@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, closing
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
@@ -21,6 +22,7 @@ from mcp.server.stdio import stdio_server
 
 from . import __version__
 from .approvals import Approvals, Request
+from .asking import AnswerNeeded, AppUser
 from .audit import AuditLog
 from .config import Config, ConfigError, RemoteServer, ServerSpec
 from .connection import Connection, Open
@@ -125,6 +127,18 @@ class ApprovalStore(Protocol):
     def hold(self, session: str, tool: str, arguments: dict[str, Any], reason: str) -> Request: ...
 
 
+class User(Protocol):
+    async def answers(self, request: Request) -> bool: ...
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """What to tell the agent instead of making the call."""
+
+    message: str
+    held: Request | None = None  # set while a person can still allow it
+
+
 class Log(Protocol):
     def write(self, event: str, **fields: Any) -> None: ...
 
@@ -151,23 +165,18 @@ class Gateway:
         # Calls may arrive at the same time, but the session changes one step at a time.
         self._lock = asyncio.Lock()
 
-    async def call(self, name: str, arguments: dict[str, Any]) -> types.CallToolResult:
+    async def call(
+        self, name: str, arguments: dict[str, Any], user: User | None = None
+    ) -> types.CallToolResult:
+        """Make one call, or explain why not. `user` is asked if the call needs a yes."""
         if name not in self._tools:
             return error_result(f"Unknown tool: {name}")
-        # Deciding reads and writes a database, so it runs beside the event loop.
-        async with self._lock:
-            start, failed = time.perf_counter(), False
-            try:
-                refusal = await asyncio.to_thread(self._review, name, arguments)
-            except SessionMoved:
-                raise
-            except Exception:  # for example, the database is down
-                logger.exception("a call could not be checked")
-                refusal = "Sluice could not check this call, so it was not made. Try again later."
-                failed = True
-            self._checked(time.perf_counter() - start, failed)
+        refusal = await self._decide(name, arguments)
+        # Nothing is locked while the user thinks, so the call is judged again afterwards.
+        if refusal and refusal.held and user and await user.answers(refusal.held):
+            refusal = await self._decide(name, arguments)
         if refusal:
-            return error_result(refusal)
+            return error_result(refusal.message)
         result = await self._tools.call(name, arguments)
         async with self._lock:
             try:
@@ -178,6 +187,23 @@ class Gateway:
                 logger.exception("a result could not be recorded")
                 return error_result("The call was made, but Sluice could not record its result.")
         return result
+
+    async def _decide(self, name: str, arguments: dict[str, Any]) -> Refusal | None:
+        # Deciding reads and writes a database, so it runs beside the event loop.
+        async with self._lock:
+            start, failed = time.perf_counter(), False
+            try:
+                refusal = await asyncio.to_thread(self._review, name, arguments)
+            except SessionMoved:
+                raise
+            except Exception:  # for example, the database is down
+                logger.exception("a call could not be checked")
+                refusal = Refusal(
+                    "Sluice could not check this call, so it was not made. Try again later."
+                )
+                failed = True
+            self._checked(time.perf_counter() - start, failed)
+        return refusal
 
     async def tell(self, text: str) -> bool:
         """The agent is about to pass this text to another one. True if no outsider shaped it."""
@@ -203,11 +229,11 @@ class Gateway:
         ref = self._session.record(name, arguments, _visible_text(result))
         self._log.write("result", ref=ref, error=bool(result.is_error))
 
-    def _review(self, name: str, arguments: dict[str, Any]) -> str | None:
-        """Decide and log. Returns what to tell the agent if the call may not go ahead."""
+    def _review(self, name: str, arguments: dict[str, Any]) -> Refusal | None:
+        """Decide and log. Returns None if the call may go ahead."""
         if reason := self._tools.refused.get(name):
             self._log.write("blocked", tool=name, reason=reason)
-            return f"Sluice blocked this tool: {reason}. Tell the user about it."
+            return Refusal(f"Sluice blocked this tool: {reason}. Tell the user about it.")
         decision: Decision = self._session.decide(name, arguments)
         entry: dict[str, Any] = {"tool": name, "reason": decision.reason}
         if decision.arguments:
@@ -217,18 +243,19 @@ class Gateway:
 
         if decision.verdict is Verdict.BLOCK:
             self._log.write("blocked", **entry)
-            return f"Sluice blocked this call: {decision.reason}. Tell the user about it."
+            return Refusal(f"Sluice blocked this call: {decision.reason}. Tell the user about it.")
         if decision.verdict is Verdict.ASK:
             approval = self._approvals.use(self._key, name, arguments)
             if approval is None:
                 request = self._approvals.hold(self._key, name, arguments, decision.reason)
                 self._log.write("held", request=request.id, state=request.state, **entry)
                 if request.state == "denied":
-                    return "The user refused this call. Do not repeat it."
-                return (
+                    return Refusal("The user refused this call. Do not repeat it.")
+                return Refusal(
                     f"Sluice is holding this call until the user agrees: {decision.reason}. "
                     f"Tell the user it is request {request.id}, and repeat exactly the same "
-                    "call after they have agreed."
+                    "call after they have agreed.",
+                    held=request,
                 )
             entry["request"] = approval
         # Other arguments can hold private data, so only the labelled destinations are logged.
@@ -248,8 +275,13 @@ def mcp_server(tools: Tools, call: Call) -> Server[Any]:
     async def list_tools(_ctx: Any, _params: Any) -> types.ListToolsResult:
         return types.ListToolsResult(tools=tools.listing())
 
-    async def call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
-        return await call(ctx, params.name, params.arguments or {})
+    async def call_tool(
+        ctx: Any, params: types.CallToolRequestParams
+    ) -> types.CallToolResult | types.InputRequiredResult:
+        try:
+            return await call(ctx, params.name, params.arguments or {})
+        except AnswerNeeded as needed:
+            return needed.result
 
     return Server("sluice", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)
 
@@ -308,7 +340,13 @@ async def open_tools(config: Config, pins: Definitions | None = None) -> AsyncIt
         yield tools
 
 
-async def run(config: Config, state: Path, task: str, pins: Definitions | None = None) -> None:
+async def run(
+    config: Config,
+    state: Path,
+    task: str,
+    pins: Definitions | None = None,
+    ask_in_app: bool = True,
+) -> None:
     """Serve one agent over stdin and stdout until it disconnects.
 
     `state` is the folder for waiting approvals and the audit log.
@@ -319,7 +357,14 @@ async def run(config: Config, state: Path, task: str, pins: Definitions | None =
         with closing(AuditLog(log_file)) as log:
             key = uuid.uuid4().hex
             session = Session(config, task, marks=SavedMarks(state))
-            gateway = Gateway(tools, session, Approvals(state), log, key)
-            server = mcp_server(tools, lambda _ctx, name, args: gateway.call(name, args))
+            approvals = Approvals(state)
+            gateway = Gateway(tools, session, approvals, log, key)
+
+            async def call(ctx: Any, name: str, args: dict[str, Any]) -> types.CallToolResult:
+                return await gateway.call(
+                    name, args, AppUser(ctx, approvals) if ask_in_app else None
+                )
+
+            server = mcp_server(tools, call)
             async with stdio_server() as (reader, writer):
                 await server.run(reader, writer, server.create_initialization_options())
