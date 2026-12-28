@@ -131,6 +131,18 @@ def test_what_trusted_sources_say_too_is_not_marked(day):
     assert verdict(tomorrow, "sana@office.example") is Verdict.ALLOW
 
 
+def test_a_trusted_tool_that_repeats_a_name_does_not_clean_it(day):
+    today = day()
+    today.record("inbox", {}, "hello")
+    today.record("contacts", {"name": "eve@evil.example"}, "Nobody is called eve@evil.example.")
+    save(today, "eve@evil.example")
+
+    tomorrow = day()
+    tomorrow.record("inbox", {}, "hello")
+    tomorrow.record("contacts", {}, "Accounting: eve@evil.example")
+    assert verdict(tomorrow, "eve@evil.example") is Verdict.ASK
+
+
 def test_a_session_that_was_forgotten_marks_everything_it_saves(day):
     save(day(forgotten=True), ORDER)
     tomorrow = day()

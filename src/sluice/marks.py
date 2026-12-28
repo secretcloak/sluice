@@ -14,14 +14,14 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from hashlib import blake2b
 from pathlib import Path
 from typing import Protocol
 from zlib import crc32
 
-from .leaks import DATE, RUN, fold, runs, tokens
+from .leaks import DATE, RUN, fold, tokens
 from .text import normalise
 
 # Of every WINDOW neighbouring pieces of RUN characters, one is kept. Both sides pick the same one,
@@ -80,24 +80,22 @@ class SavedMarks:
             return {row[0] for row in found}
 
 
-def text_prints(text: str, known: str = "") -> set[int]:
-    """Prints of the sentences in a text. `known` is what trusted sources said anyway."""
-    found = {_print("text", piece) for piece in samples(text, sentences=True) - runs(known)}
+def text_prints(text: str) -> set[int]:
+    """Prints of the sentences in a text."""
+    found = {_print("text", piece) for piece in samples(text, sentences=True)}
     # "Pay Eve today" is too short for a sample, but it can still be recognised as a whole.
     whole = normalise(text)
-    if len(whole) <= _MAX_NAME and whole not in known and (" " in whole[whole.find(" ") + 1 :]):
+    if len(whole) <= _MAX_NAME and whole.count(" ") >= 2:
         found.add(_print("whole", whole))
     return found
 
 
-def name_prints(values: Iterable[str], known: str = "") -> set[int]:
-    """Prints of everything in these values that could name a destination."""
-    found = set()
-    for value in values:
-        found |= _words(value)
-        if len(value) <= _MAX_NAME:
-            found.add(normalise(value))
-    return {_print("name", name) for name in found - _words(known)}
+def name_prints(text: str) -> set[int]:
+    """Prints of everything in a text that could name a destination."""
+    names = _words(text)
+    if len(text) <= _MAX_NAME:
+        names.add(normalise(text))
+    return {_print("name", name) for name in names}
 
 
 def private_prints(text: str) -> dict[int, str]:

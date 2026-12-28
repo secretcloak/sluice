@@ -32,7 +32,7 @@ def normalise(text: str) -> str:
 
 def mentions(haystack: str, value: str) -> bool:
     """True if `value` appears in `haystack` as a whole item. Both must be normalised."""
-    if len(value) < _MIN_VOUCH:
+    if len(value) < _MIN_VOUCH or value not in haystack:  # the second one is only for speed
         return False
     # A dot may end a sentence after the value, but "a.com" must not match in "a.com.evil.io".
     pattern = rf"(?<!{_WORD})(?<!\w\.){re.escape(value)}(?!{_WORD})(?!\.\w)"

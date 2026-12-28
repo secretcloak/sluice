@@ -21,7 +21,7 @@ from enum import StrEnum
 from typing import Any
 
 from .config import Config, Effect, Output
-from .leaks import PrivateText, variants
+from .leaks import PrivateText, pieces
 from .marks import Marks, MemoryMarks, name_prints, private_prints, text_prints
 from .text import leaves, mentions, normalise, target_allowed
 
@@ -65,6 +65,10 @@ class Session:
     _private: dict[str, PrivateText] = field(default_factory=dict, init=False)
     # What the agent passed to tools after it read outsider text.
     _said: list[str] = field(default_factory=list, init=False)
+    # Prints of what trusted sources said. Marking these would cost their own text its trust.
+    _known: set[int] = field(default_factory=set, init=False)
+    # Prints of what the agent said. A trusted tool that repeats it does not make it trusted.
+    _echoes: set[int] = field(default_factory=set, init=False)
 
     def __post_init__(self) -> None:
         self._task = ""
@@ -73,11 +77,15 @@ class Session:
             text, self.task = self.task, ""
             self._keep("task", text, Output.OUTSIDER)
         self._task = normalise(self.task)
+        self._known |= text_prints(self.task) | name_prints(self.task)
 
     def record(self, tool: str, arguments: dict[str, Any], text: str) -> str:
         """Remember what a tool returned. Call this before the model sees the result."""
         if self._read_outsider_text():
-            self._said.append(normalise("\n".join(leaves(arguments))))
+            said = list(leaves(arguments))
+            self._said.append(normalise("\n".join(said)))
+            for value in said:
+                self._echoes |= text_prints(value) | name_prints(value)
         rule = self.config.rule_for(tool)
         return self._keep(tool, text, rule.output, rule.private)
 
@@ -92,15 +100,19 @@ class Session:
 
     def _keep(self, source: str, text: str, output: Output, private: bool = False) -> str:
         ref = f"{source}#{len(self._results) + 1}"
-        if output is Output.TRUSTED and self.marks.known(text_prints(text)):
-            output = Output.OUTSIDER  # a session saved it here after reading an outsider's text
+        if output is Output.TRUSTED:
+            prints = text_prints(text)
+            if self.marks.known(prints):
+                output = Output.OUTSIDER  # a session saved it here after reading outsider text
+            else:
+                self._known |= (prints | name_prints(text)) - self._echoes
         self._results.append(_Result(ref, normalise(text), output, len(self._said)))
         if private:
             self._private[ref] = PrivateText(text, known=self.task)
         else:
-            prints = private_prints(text)
-            if saved := self.marks.known(set(prints)):
-                self._private[ref] = PrivateText.from_pieces({prints[p] for p in saved})
+            parts = private_prints(text)
+            if saved := self.marks.known(set(parts)):
+                self._private[ref] = PrivateText.from_pieces({parts[mark] for mark in saved})
         return ref
 
     def leave_marks(self, tool: str, arguments: dict[str, Any]) -> None:
@@ -110,18 +122,16 @@ class Session:
         self._mark([value for argument in arguments.values() for value in leaves(argument)])
 
     def _mark(self, values: list[str]) -> None:
-        copied = private_prints("\n".join(values))
-        if not self.forgotten:
-            private = [p.shared(set(copied.values())) for p in self._private.values()]
-            pieces = set().union(*private)
-            copied = {mark: piece for mark, piece in copied.items() if piece in pieces}
-        prints = set(copied)
+        prints = set()
+        if self.forgotten or self._private:
+            parts = private_prints("\n".join(values))
+            private = [p.shared(set(parts.values())) for p in self._private.values()]
+            copied = set().union(*private)
+            prints = {mark for mark, part in parts.items() if self.forgotten or part in copied}
         if self.forgotten or self._read_outsider_text():
-            # What trusted sources say too is not marked, or their own text would lose its trust.
-            trusted = [r.text for r in self._results if r.output is Output.TRUSTED]
-            known = "\n".join([self._task, *trusted])
-            values = [value for value in values if not self._vouched(value)]
-            prints |= name_prints(values, known).union(*(text_prints(v, known) for v in values))
+            for value in values:
+                if not self._vouched(value):
+                    prints |= (text_prints(value) | name_prints(value)) - self._known
         if prints:
             self.marks.add(prints)
 
@@ -185,7 +195,7 @@ class Session:
             for result in self._results
         )
         # An earlier session may have put this name there.
-        return named and not self.marks.known(name_prints([value]))
+        return named and not self.marks.known(name_prints(value))
 
     def _leaked(self, arguments: dict[str, Any], targets: tuple[str, ...]) -> tuple[str, ...]:
         """The private results that this call would carry out."""
@@ -199,8 +209,8 @@ class Session:
             for value in leaves(argument)
             if name not in targets or not self._naming(value)
         )
-        forms = variants(text)
-        return tuple(ref for ref, private in self._private.items() if private.found_in(forms))
+        found = pieces(text)
+        return tuple(ref for ref, private in self._private.items() if private.found_in(found))
 
     def _naming(self, value: str, output: Output | None = None) -> list[str]:
         """The results that contain this value as a whole item."""
