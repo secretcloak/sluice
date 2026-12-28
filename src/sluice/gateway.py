@@ -143,6 +143,25 @@ class Gateway:
                 return error_result("The call was made, but its result can no longer be shown.")
         return result
 
+    async def tell(self, text: str) -> bool:
+        """The agent is about to pass this text to another one. True if no outsider shaped it."""
+        async with self._lock:
+            return await asyncio.to_thread(self._tell, text)
+
+    async def hear(self, text: str, clean: bool, sender: str) -> None:
+        """The agent is about to read this text from another one."""
+        async with self._lock:
+            await asyncio.to_thread(self._hear, text, clean, sender)
+
+    def _tell(self, text: str) -> bool:
+        clean = self._session.tell(text)
+        self._log.write("told", clean=clean)
+        return clean
+
+    def _hear(self, text: str, clean: bool, sender: str) -> None:
+        self._log.write("heard", clean=clean, sender=sender)
+        self._session.hear(text, clean)
+
     def _remember(self, name: str, arguments: dict[str, Any], result: types.CallToolResult) -> None:
         """Runs before the model can see the result. Error text comes from outside too."""
         ref = self._session.record(name, arguments, _visible_text(result))

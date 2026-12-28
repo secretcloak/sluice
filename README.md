@@ -268,6 +268,28 @@ session. `DELETE /v1/sessions/<id>` ends a session early.
   them from one agent to another.
 - There is no encryption built in. Put a proxy with TLS in front before using it over a network.
 
+### Teams of agents
+
+If agents of a team work through each other, one that read a bad email can hand the attacker's
+order to a colleague that never saw the email. Sluice stops this when the app reports what the
+agents say to each other. There are two calls, both with the session token of the agent
+concerned:
+
+```
+POST /v1/messages/told    {"text": "..."}                    # before it leaves the first agent
+                          -> {"label": "..."}
+POST /v1/messages/heard   {"text": "...", "label": "..."}    # before the second agent reads it
+                          -> {"clean": false}
+```
+
+The label is signed and belongs to that exact text. It says whether the first agent had read
+outsider text. If it had, the second agent is now under the same rules. A message without a valid
+label counts as written by an outsider, and private data in a message stays private.
+
+Agents that only talk through your tools need no extra calls, because Sluice recognises
+[what another session saved](#what-it-remembers-from-one-session-to-the-next). It also notices when
+a hijacked agent's words arrive as the `task` of a new session.
+
 ### The dashboard
 
 People approve or deny held calls in the browser, at the same address as the service. The dashboard

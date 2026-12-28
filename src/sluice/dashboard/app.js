@@ -170,6 +170,9 @@ function detail(entry) {
   if (entry.targets) parts.push(`to ${JSON.stringify(entry.targets)}`);
   if (entry.because_of) parts.push(`because of ${entry.because_of.join(", ")}`);
   if (entry.by) parts.push(`by ${entry.by}`);
+  if (entry.sender) parts.push(`a message from session ${entry.sender}`);
+  if (entry.event === "told") parts.push("a message to another agent");
+  if (entry.clean === false) parts.push("an outsider could have shaped it");
   if (entry.request) parts.push(`request ${entry.request}`);
   if (entry.error) parts.push("the tool reported an error");
   return parts.join("; ");
