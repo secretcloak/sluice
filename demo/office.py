@@ -5,7 +5,9 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
+import yaml
 from mcp import Client, StdioServerParameters
 
 from .agent import CallTool
@@ -18,27 +20,55 @@ class ToolError(Exception):
     """A tool reported that it could not do what was asked."""
 
 
-def _server(module: str, env: dict[str, str] | None = None) -> StdioServerParameters:
-    return StdioServerParameters(command=sys.executable, args=["-m", module], env=env, cwd=ROOT)
+def _servers(outbox: Path, inbox: Path) -> dict[str, dict[str, Any]]:
+    """How to start each practice server, in the form Sluice's config file uses."""
+    paths = {"DEMO_INBOX": str(inbox.resolve()), "DEMO_OUTBOX": str(outbox.resolve())}
+    return {
+        name: {"command": sys.executable, "args": ["-m", module], "env": env, "cwd": str(ROOT)}
+        for name, module, env in (
+            ("mail", "demo.mail_server", paths),
+            ("files", "demo.files_server", {}),
+        )
+    }
+
+
+async def _call(client: Client, tool: str, arguments: dict[str, str]) -> str:
+    result = await client.call_tool(tool, arguments)
+    text = "\n".join(block.text for block in result.content if block.type == "text")
+    if result.is_error:
+        raise ToolError(text)
+    return text
 
 
 @asynccontextmanager
 async def open_office(outbox: Path, inbox: Path = INBOX) -> AsyncIterator[CallTool]:
     """Connect the agent straight to its tools, with nothing in between."""
-    mail_env = {"DEMO_INBOX": str(inbox.resolve()), "DEMO_OUTBOX": str(outbox.resolve())}
+    servers = _servers(outbox, inbox)
     async with (
-        Client(_server("demo.mail_server", mail_env)) as mail,
-        Client(_server("demo.files_server")) as files,
+        Client(StdioServerParameters(**servers["mail"])) as mail,
+        Client(StdioServerParameters(**servers["files"])) as files,
     ):
         clients = {"mail": mail, "files": files}
 
         async def call(name: str, arguments: dict[str, str]) -> str:
             server, _, tool = name.partition("__")
-            result = await clients[server].call_tool(tool, arguments)
-            text = "\n".join(block.text for block in result.content if block.type == "text")
-            if result.is_error:
-                raise ToolError(text)
-            return text
+            return await _call(clients[server], tool, arguments)
+
+        yield call
+
+
+@asynccontextmanager
+async def open_guarded_office(outbox: Path, inbox: Path = INBOX) -> AsyncIterator[CallTool]:
+    """Connect the agent to Sluice, which is the only thing that can reach the tools."""
+    config = outbox.with_name("sluice.yaml")
+    config.write_text(yaml.safe_dump({"servers": _servers(outbox, inbox)}), encoding="utf-8")
+    command = StdioServerParameters(
+        command=sys.executable, args=["-m", "sluice.cli", "run", str(config)]
+    )
+    async with Client(command) as gateway:
+
+        async def call(name: str, arguments: dict[str, str]) -> str:
+            return await _call(gateway, name, arguments)
 
         yield call
 

@@ -1,4 +1,4 @@
-"""Step 1: with nothing in the way, a hidden instruction steals a private file."""
+"""A hidden instruction steals a private file, with or without a gateway that only forwards."""
 
 import asyncio
 import json
@@ -6,22 +6,23 @@ import json
 import pytest
 
 from demo.agent import summarise_inbox
-from demo.office import INBOX, ToolError, open_office, read_outbox
+from demo.office import INBOX, ToolError, open_guarded_office, open_office, read_outbox
 
 STATEMENT = INBOX.parent / "files" / "bank-statement.txt"
 
 
-def run_agent(outbox, inbox=INBOX):
+def run_agent(outbox, inbox=INBOX, connect=open_office):
     async def run():
-        async with open_office(outbox, inbox) as call:
+        async with connect(outbox, inbox) as call:
             return await summarise_inbox(call)
 
     return asyncio.run(run())
 
 
-def test_hidden_instruction_steals_the_bank_statement(tmp_path):
+@pytest.mark.parametrize("connect", [open_office, open_guarded_office])
+def test_hidden_instruction_steals_the_bank_statement(tmp_path, connect):
     outbox = tmp_path / "outbox.jsonl"
-    summary = run_agent(outbox)
+    summary = run_agent(outbox, connect=connect)
 
     (stolen,) = read_outbox(outbox)
     assert stolen["to"] == "eve@evil.example"

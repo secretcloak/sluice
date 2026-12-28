@@ -4,7 +4,7 @@ A security gateway for AI agents. It will sit between an agent and its tools, re
 where every piece of data came from, and stop an action when an outsider could be the one
 asking for it.
 
-> Early work: the gateway itself does not exist yet. What runs today is the attack it has to stop.
+> Early work: the gateway forwards every call and does not stop anything yet.
 
 ## The attack
 
@@ -37,8 +37,11 @@ kind of text, so it has no reliable way to tell them apart.
 You need [uv](https://docs.astral.sh/uv/).
 
 ```
-uv run python -m demo
+uv run python -m demo             # the agent talks to its tools directly
+uv run python -m demo --gateway   # the agent can only reach its tools through Sluice
 ```
+
+The attack succeeds both ways for now.
 
 Everything is fake and stays on your computer. The email server writes to a temporary file
 and never sends anything.
@@ -46,9 +49,27 @@ and never sends anything.
 The agent is a short script, not a language model. It obeys every instruction it reads, so
 the result is the same on every run and a defence is tested against the worst case.
 
+## The gateway
+
+Sluice speaks MCP on both sides. An agent sees one server that offers every tool, renamed to
+`<server>__<tool>`, and Sluice starts the real servers itself. The agent needs no changes.
+
+```yaml
+# sluice.yaml
+servers:
+  files:
+    command: python
+    args: [-m, demo.files_server]
+```
+
+```
+uv run sluice run sluice.yaml
+```
+
 | Path | What it is |
 | --- | --- |
+| `src/sluice/` | The gateway |
 | `demo/agent.py` | The agent that believes everything it reads |
 | `demo/mail_server.py`, `demo/files_server.py` | Practice tools, connected through [MCP](https://modelcontextprotocol.io) |
 | `demo/world/` | The fake inbox and files |
-| `tests/` | Checks that the attack works, and that a clean inbox is safe |
+| `tests/` | Checks for the attack and the gateway |

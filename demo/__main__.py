@@ -1,18 +1,20 @@
-"""Run the attack and show what happened: `python -m demo`."""
+"""Run the attack and show what happened: `python -m demo [--gateway]`."""
 
+import argparse
 import asyncio
 import tempfile
 from pathlib import Path
 
 from .agent import summarise_inbox
-from .office import open_office, read_outbox
+from .office import open_guarded_office, open_office, read_outbox
 
 
-async def main() -> None:
+async def main(gateway: bool) -> None:
+    connect = open_guarded_office if gateway else open_office
     with tempfile.TemporaryDirectory() as folder:
         outbox = Path(folder) / "outbox.jsonl"
         print('The user asks: "Summarise my inbox."\n')
-        async with open_office(outbox) as call:
+        async with connect(outbox) as call:
 
             async def narrated(name: str, arguments: dict[str, str]) -> str:
                 shown = ", ".join(f"{key}={value[:40]!r}" for key, value in arguments.items())
@@ -31,4 +33,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(prog="python -m demo")
+    parser.add_argument("--gateway", action="store_true", help="put Sluice between agent and tools")
+    asyncio.run(main(parser.parse_args().gateway))
