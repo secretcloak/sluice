@@ -4,7 +4,8 @@ A security gateway for AI agents. It sits between an agent and its tools, rememb
 every piece of text came from, and stops an action when an outsider could be the one asking
 for it.
 
-> Early work: a stopped call is simply refused. Asking a person to approve it comes next.
+> Early work: it protects one agent on one computer. A benchmark against known attacks comes
+> next.
 
 ## The attack
 
@@ -62,7 +63,7 @@ acts:
 | **Outsider text has been read** | allow, but ask if it carries private data | ask, but block if it carries private data |
 
 "Someone trustworthy" is the user's request, your allow list, or the output of a tool you
-labelled as trusted. "Ask" means a person has to agree. Until approvals exist, it is refused.
+labelled as trusted. "Ask" means the call waits until a person agrees.
 
 Private data is recognised when it is copied, reformatted, or encoded as base64, hex or URL
 text. No language model takes part, so the same session always gives the same decisions, and
@@ -120,10 +121,42 @@ starting, because a label that matches nothing protects nothing.
 A tool that opens any web address counts as `act`, with the address as its target, because the
 address itself can carry data out.
 
+## Approving a call
+
+When a call has to wait, the agent is told so and can tell the user. The user looks at it in
+their own terminal:
+
+```
+uv run sluice pending          # what is waiting, and why
+uv run sluice approve <id>     # shows the exact call and asks for a yes
+uv run sluice deny <id>
+```
+
+An approval covers that exact call, in that session, once, within ten minutes. Changing a
+single character of the call needs a new approval. Blocked calls cannot be approved.
+
+`approve` only works at a terminal, so a script cannot answer by accident. That does not stop an
+agent that can run any command under your account. Do not give such an agent a shell on the
+machine where approvals are given.
+
+## The log
+
+Every session writes a file to `~/.sluice/audit` with each decision and its reason. Each entry
+contains a hash of the one before it, so a changed, moved or missing line is noticed:
+
+```
+uv run sluice verify ~/.sluice/audit/<file>
+```
+
+The log names the tools and the destinations of allowed calls. It leaves out everything else a
+call carries, because that could be private. Someone who can write to the file could rebuild the
+whole chain, so keep the last hash somewhere else if you need proof.
+
 | Path | What it is |
 | --- | --- |
 | `src/sluice/engine.py` | The table above |
 | `src/sluice/leaks.py` | Recognises copies of private data |
+| `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
 | `demo/agent.py` | The agent that believes everything it reads |
 | `demo/mail_server.py`, `demo/files_server.py` | Practice tools, connected through [MCP](https://modelcontextprotocol.io) |

@@ -71,8 +71,10 @@ async def open_guarded_office(
     config = outbox.with_name("sluice.yaml")
     settings = {"servers": _servers(outbox, inbox), "tools": LABELS}
     config.write_text(yaml.safe_dump(settings), encoding="utf-8")
+    state = str(outbox.with_name("state"))
     command = StdioServerParameters(
-        command=sys.executable, args=["-m", "sluice.cli", "run", str(config), "--task", task]
+        command=sys.executable,
+        args=["-m", "sluice.cli", "run", str(config), "--task", task, "--state", state],
     )
     async with Client(command) as gateway:
 
