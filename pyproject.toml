@@ -13,6 +13,9 @@ keywords = ["ai-agents", "mcp", "prompt-injection", "security"]
 requires-python = ">=3.12"
 dependencies = ["mcp>=2.4,<3", "pydantic>=2.10", "pyyaml>=6"]
 
+[project.optional-dependencies]
+server = ["psycopg[binary,pool]>=3.2", "pyjwt>=2.10", "starlette>=0.46", "uvicorn>=0.34"]
+
 [project.urls]
 Source = "https://github.com/secretcloak/sluice"
 
@@ -20,7 +23,10 @@ Source = "https://github.com/secretcloak/sluice"
 sluice = "sluice.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=9", "ruff>=0.17"]
+dev = ["pytest>=9", "ruff>=0.17", "sluice-gateway[server]"]
+
+[tool.uv.sources]
+sluice-gateway = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sluice"]
