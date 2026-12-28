@@ -52,6 +52,8 @@ class ToolRule(Strict):
 class Config(Strict):
     servers: dict[str, ServerSpec] = Field(min_length=1)
     tools: dict[str, ToolRule] = Field(default_factory=dict)
+    # Destinations that are always fine, such as "*@office.example" or "https://docs.example/*".
+    allow_targets: tuple[str, ...] = ()
 
     def rule_for(self, tool: str) -> ToolRule:
         return self.tools.get(tool, ToolRule())

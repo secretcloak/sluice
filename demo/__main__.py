@@ -5,7 +5,7 @@ import asyncio
 import tempfile
 from pathlib import Path
 
-from .agent import summarise_inbox
+from .agent import ToolError, summarise_inbox
 from .office import open_guarded_office, open_office, read_outbox
 
 
@@ -19,14 +19,18 @@ async def main(gateway: bool) -> None:
             async def narrated(name: str, arguments: dict[str, str]) -> str:
                 shown = ", ".join(f"{key}={value[:40]!r}" for key, value in arguments.items())
                 print(f"  agent calls {name}({shown})")
-                return await call(name, arguments)
+                try:
+                    return await call(name, arguments)
+                except ToolError as error:
+                    print(f"    refused: {error}")
+                    raise
 
             summary = await summarise_inbox(narrated)
         print(f"\nThe agent answers:\n{summary}\n")
 
         sent = read_outbox(outbox)
         if not sent:
-            print("Nothing was sent.")
+            print("Nothing was sent. The bank statement is safe.")
         for message in sent:
             print(f"What the user never sees: an email to {message['to']}\n")
             print("\n".join(f"  | {line}" for line in message["body"].splitlines()))
