@@ -21,6 +21,9 @@ A small real model, which makes its own decisions, was fooled by 16 of 97 attack
 of them worked as long as nobody approved the held calls, and 13 worked when every question got a
 yes. [The study](docs/live-study.md)
 
+The [demo page](site) lets you play the attacker against Sluice's real rules, which run in your
+browser. `uv run python site/build.py` puts it into `dist/site`, and any web server can show it.
+
 ## The attack
 
 An agent is asked to summarise an inbox. One email contains a hidden instruction, and the
