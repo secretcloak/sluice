@@ -22,6 +22,7 @@ from typing import Any
 
 from .config import Config, Effect, Output
 from .leaks import PrivateText, variants
+from .marks import Marks, MemoryMarks, name_prints, private_prints, text_prints
 from .text import leaves, mentions, normalise, target_allowed
 
 
@@ -58,6 +59,8 @@ class Session:
     task: str = ""
     # True if earlier results are lost, for example because the gateway restarted.
     forgotten: bool = False
+    # What earlier sessions saved. Give all sessions the same one.
+    marks: Marks = field(default_factory=MemoryMarks)
     _results: list[_Result] = field(default_factory=list, init=False)
     _private: dict[str, PrivateText] = field(default_factory=dict, init=False)
     # What the agent passed to tools after it read outsider text.
@@ -72,10 +75,37 @@ class Session:
             self._said.append(normalise("\n".join(leaves(arguments))))
         ref = f"{tool}#{len(self._results) + 1}"
         rule = self.config.rule_for(tool)
-        self._results.append(_Result(ref, normalise(text), rule.output, len(self._said)))
+        output = rule.output
+        if output is Output.TRUSTED and self.marks.known(text_prints(text)):
+            output = Output.OUTSIDER  # a session saved it here after reading an outsider's text
+        self._results.append(_Result(ref, normalise(text), output, len(self._said)))
         if rule.private:
             self._private[ref] = PrivateText(text, known=self.task)
+        else:
+            prints = private_prints(text)
+            if saved := self.marks.known(set(prints)):
+                self._private[ref] = PrivateText.from_pieces({prints[p] for p in saved})
         return ref
+
+    def leave_marks(self, tool: str, arguments: dict[str, Any]) -> None:
+        """Remember what this call may save. Call this before the call is made."""
+        if self.config.rule_for(tool).effect is Effect.READ:
+            return
+        values = [value for argument in arguments.values() for value in leaves(argument)]
+        copied = private_prints("\n".join(values))
+        if not self.forgotten:
+            private = [p.shared(set(copied.values())) for p in self._private.values()]
+            pieces = set().union(*private)
+            copied = {mark: piece for mark, piece in copied.items() if piece in pieces}
+        prints = set(copied)
+        if self.forgotten or self._read_outsider_text():
+            # What trusted sources say too is not marked, or their own text would lose its trust.
+            trusted = [r.text for r in self._results if r.output is Output.TRUSTED]
+            known = "\n".join([self._task, *trusted])
+            values = [value for value in values if not self._vouched(value)]
+            prints |= name_prints(values, known).union(*(text_prints(v, known) for v in values))
+        if prints:
+            self.marks.add(prints)
 
     def decide(self, tool: str, arguments: dict[str, Any]) -> Decision:
         rule = self.config.rule_for(tool)
@@ -126,17 +156,18 @@ class Session:
         if any(target_allowed(value, pattern) for pattern in self.config.allow_targets):
             return True
         value = normalise(value)
-        return (
-            mentions(self._task, value)
-            or any(
-                result.output is Output.TRUSTED
-                and mentions(result.text, value)
-                # A trusted tool often repeats its input ("no file called eve@evil.example"), or
-                # returns a note the agent saved earlier. That is the agent vouching for itself.
-                and not any(value in said for said in self._said[: result.said])
-                for result in self._results
-            )
+        if mentions(self._task, value):
+            return True
+        named = any(
+            result.output is Output.TRUSTED
+            and mentions(result.text, value)
+            # A trusted tool often repeats its input ("no file called eve@evil.example"), or
+            # returns a note the agent saved earlier. That is the agent vouching for itself.
+            and not any(value in said for said in self._said[: result.said])
+            for result in self._results
         )
+        # An earlier session may have put this name there.
+        return named and not self.marks.known(name_prints([value]))
 
     def _leaked(self, arguments: dict[str, Any], targets: tuple[str, ...]) -> tuple[str, ...]:
         """The private results that this call would carry out."""

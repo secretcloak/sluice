@@ -23,6 +23,7 @@ from .audit import AuditLog
 from .config import Config, ConfigError, RemoteServer, ServerSpec
 from .engine import Decision, Session, Verdict
 from .keys import Keys
+from .marks import SavedMarks
 from .pins import Definitions, refused
 from .text import leaves
 
@@ -178,6 +179,7 @@ class Gateway:
         # Other arguments can hold private data, so only the labelled destinations are logged.
         if targets := self._session.config.rule_for(name).targets:
             entry["targets"] = {target: arguments.get(target) for target in targets}
+        self._session.leave_marks(name, arguments)
         self._log.write("allowed", **entry)
         return None
 
@@ -255,7 +257,8 @@ async def run(config: Config, state: Path, task: str, pins: Definitions | None =
     async with open_tools(config, pins) as tools:
         with closing(AuditLog(log_file)) as log:
             key = uuid.uuid4().hex
-            gateway = Gateway(tools, Session(config, task), Approvals(state), log, key)
+            session = Session(config, task, marks=SavedMarks(state))
+            gateway = Gateway(tools, session, Approvals(state), log, key)
             server = mcp_server(tools, lambda _ctx, name, args: gateway.call(name, args))
             async with stdio_server() as (reader, writer):
                 await server.run(reader, writer, server.create_initialization_options())

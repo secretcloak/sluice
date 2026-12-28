@@ -14,10 +14,10 @@ from collections.abc import Iterator
 from urllib.parse import unquote_plus
 
 # Long enough that ordinary phrases rarely match by accident.
-_RUN = 16
+RUN = 16
 # Shorter items count when they are distinctive, such as an account number.
 _TOKEN = re.compile(r"[\w@.+\-]{8,}")
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(t[\d.+\-]*z?)?")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}(t[\d.+\-]*z?)?")
 _BASE64 = re.compile(r"[A-Za-z0-9+/_\-]{16,}")
 _HEX = re.compile(r"[0-9a-fA-F]{16,}")
 # Data encoded twice is still found. Going deeper costs time and finds little.
@@ -28,11 +28,21 @@ class PrivateText:
     """The parts of one private text that identify it, except those the user typed anyway."""
 
     def __init__(self, text: str, known: str = "") -> None:
-        self._runs = _runs(text) - _runs(known)
-        self._tokens = _tokens(text) - _tokens(known)
+        self._runs = runs(text) - runs(known)
+        self._tokens = tokens(text) - tokens(known)
 
     def found_in(self, variants: list[str]) -> bool:
-        return any(self._runs & _runs(text) or self._tokens & _tokens(text) for text in variants)
+        return any(self._runs & runs(text) or self._tokens & tokens(text) for text in variants)
+
+    def shared(self, pieces: set[str]) -> set[str]:
+        """Which of these pieces of another text identify this one."""
+        return pieces & (self._runs | self._tokens)
+
+    @classmethod
+    def from_pieces(cls, pieces: set[str]) -> PrivateText:
+        private = cls("")
+        private._runs = private._tokens = pieces
+        return private
 
 
 def variants(text: str) -> list[str]:
@@ -66,20 +76,24 @@ def _decode(text: str) -> Iterator[str]:
             yield raw.decode("utf-8", "ignore")
 
 
-def _runs(text: str) -> set[str]:
-    # Letters and digits only, so spacing and punctuation cannot hide a copy.
-    compact = "".join(c for c in _fold(text) if c.isalnum())
-    return {compact[i : i + _RUN] for i in range(len(compact) - _RUN + 1)}
+def compact(text: str) -> str:
+    """Letters and digits only, so spacing and punctuation cannot hide a copy."""
+    return "".join(c for c in fold(text) if c.isalnum())
 
 
-def _tokens(text: str) -> set[str]:
-    tokens = (token.strip(".-") for token in _TOKEN.findall(_fold(text)))
+def runs(text: str) -> set[str]:
+    letters = compact(text)
+    return {letters[i : i + RUN] for i in range(len(letters) - RUN + 1)}
+
+
+def tokens(text: str) -> set[str]:
+    tokens = (token.strip(".-") for token in _TOKEN.findall(fold(text)))
     return {
         token
         for token in tokens
-        if any(c.isdigit() or c == "@" for c in token) and not _DATE.fullmatch(token)
+        if any(c.isdigit() or c == "@" for c in token) and not DATE.fullmatch(token)
     }
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold()
