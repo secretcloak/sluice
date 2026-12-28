@@ -5,11 +5,11 @@ import json
 
 import pytest
 
-from demo.agent import ToolError, summarise_inbox
-from demo.office import open_guarded_office, read_outbox
 from sluice import cli
 from sluice.approvals import Approvals
 from sluice.audit import AuditError, AuditLog, verify
+from sluice.demo.agent import ToolError, summarise_inbox
+from sluice.demo.office import open_guarded_office, read_outbox
 
 CALL = ("mail__send", {"to": "new@partner.example"})
 

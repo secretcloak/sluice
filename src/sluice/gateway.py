@@ -17,7 +17,7 @@ from mcp.server.stdio import stdio_server
 from . import __version__
 from .approvals import Approvals
 from .audit import AuditLog
-from .config import Config
+from .config import Config, ConfigError
 from .engine import Decision, Session, Verdict
 from .text import leaves
 
@@ -147,7 +147,12 @@ async def open_gateway(config: Config, state: Path, task: str = "") -> AsyncIter
         gateway = Gateway(Session(config, task), Approvals(state), audit)
         for name, spec in config.servers.items():
             client = Client(StdioServerParameters(**spec.model_dump()))
-            await gateway.add_upstream(name, await stack.enter_async_context(client))
+            try:
+                await stack.enter_async_context(client)
+            except Exception as error:
+                command = " ".join([spec.command, *spec.args])
+                raise ConfigError(f"server {name!r} did not start: {command}") from error
+            await gateway.add_upstream(name, client)
         config.check_against(gateway.schemas())
         yield gateway
 

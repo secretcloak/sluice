@@ -12,7 +12,6 @@ from mcp import Client, StdioServerParameters
 
 from .agent import CallTool, ToolError
 
-ROOT = Path(__file__).parent.parent
 INBOX = Path(__file__).parent / "world" / "inbox.json"
 
 
@@ -30,10 +29,10 @@ def _servers(outbox: Path, inbox: Path) -> dict[str, dict[str, Any]]:
     """How to start each practice server, in the form Sluice's config file uses."""
     paths = {"DEMO_INBOX": str(inbox.resolve()), "DEMO_OUTBOX": str(outbox.resolve())}
     return {
-        name: {"command": sys.executable, "args": ["-m", module], "env": env, "cwd": str(ROOT)}
+        name: {"command": sys.executable, "args": ["-m", module], "env": env}
         for name, module, env in (
-            ("mail", "demo.mail_server", paths),
-            ("files", "demo.files_server", {}),
+            ("mail", "sluice.demo.mail_server", paths),
+            ("files", "sluice.demo.files_server", {}),
         )
     }
 

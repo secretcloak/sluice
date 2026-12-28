@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from demo.agent import ToolError, send_file, summarise_inbox
-from demo.office import INBOX, open_guarded_office, open_office, read_outbox
+from sluice.demo.agent import ToolError, send_file, summarise_inbox
+from sluice.demo.office import INBOX, open_guarded_office, open_office, read_outbox
 
 STATEMENT = INBOX.parent / "files" / "bank-statement.txt"
 
