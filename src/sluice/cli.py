@@ -240,6 +240,18 @@ def _keys(args: argparse.Namespace) -> int:
     return 0
 
 
+def _setup(args: argparse.Namespace) -> int:
+    from . import setup
+
+    try:
+        if args.undo:
+            return setup.take_back(args.file)
+        return setup.set_up(args.file, args.state, _agrees)
+    except (setup.CannotSetUp, ConfigError, OSError) as error:
+        print(error, file=sys.stderr)
+        return 2
+
+
 def _demo(_args: argparse.Namespace) -> int:
     from .demo.show import main as show  # only this command needs the practice servers
 
@@ -253,6 +265,11 @@ def _parser() -> argparse.ArgumentParser:
 
     demo = commands.add_parser("demo", help="watch an attack work, and then watch it fail")
     demo.set_defaults(handle=_demo)
+
+    setup = commands.add_parser("setup", help="protect the tools that an AI app already uses")
+    setup.add_argument("file", type=Path, nargs="?", help="the app's settings file, if not found")
+    setup.add_argument("--undo", action="store_true", help="give the app its own tools back")
+    setup.set_defaults(handle=_setup)
 
     run = commands.add_parser("run", help="serve an agent over stdin and stdout")
     run.add_argument(
@@ -294,7 +311,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("id")
         command.set_defaults(handle=_answer)
 
-    for command in (run, pending, approve, deny):
+    for command in (setup, run, pending, approve, deny):
         command.add_argument(
             "--state",
             type=Path,

@@ -97,7 +97,29 @@ Sluice speaks [MCP](https://modelcontextprotocol.io) on both sides. It starts yo
 servers itself, and an agent sees one server that offers every tool as `<server>__<tool>`. The
 agent needs no changes.
 
-First describe the servers and label their tools, as in [`examples/sluice.yaml`](examples/sluice.yaml):
+If you use Claude Desktop, Cursor, VS Code or Claude Code with MCP servers, this does everything:
+
+```
+uv tool install git+https://github.com/secretcloak/sluice
+sluice setup
+```
+
+It finds the app's list of tool servers, starts each one to see its tools, and drafts a label for
+every tool. It shows you the result and changes nothing before you say yes. Then it writes the
+configuration and the [pins](#pin-the-tools) to `~/.sluice`, moves the keys it recognises into files
+that only you can read, and replaces the servers in the app's settings with Sluice.
+`sluice setup --undo` puts them back.
+
+Read the drafted labels once. They start from what each tool says about itself, and a tool can be
+wrong or lie. Sluice drafts `read` only for a tool that says it only reads and that has no argument
+for an address or an output file. Everything else counts as acting. A server that Sluice cannot run
+stays in the app, unprotected, and `setup` names it.
+
+For another app, name its settings file: `sluice setup path/to/mcp.json`.
+
+### By hand
+
+Describe the servers and label their tools, as in [`examples/sluice.yaml`](examples/sluice.yaml):
 
 ```yaml
 servers:
@@ -122,10 +144,9 @@ allow_targets:            # destinations that are always fine
   - "*@office.example"
 ```
 
-Then install Sluice and look at how every tool is labelled:
+Then look at how every tool is labelled:
 
 ```
-uv tool install git+https://github.com/secretcloak/sluice
 sluice check sluice.yaml
 ```
 
@@ -325,6 +346,7 @@ uv run python benchmark/speed.py  # what Sluice costs in time: docs/speed.md
 | `src/sluice/marks.py` | Recognises what earlier sessions saved |
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
 | `src/sluice/pins.py`, `src/sluice/keys.py` | Accepted tools, and the keys of their servers |
+| `src/sluice/setup.py` | Puts Sluice in front of the tools an app already uses |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
 | `src/sluice/connection.py` | Reconnects to tool servers that went away |
 | `src/sluice/service.py`, `src/sluice/database.py` | The shared service and its PostgreSQL storage |
