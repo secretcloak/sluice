@@ -32,6 +32,8 @@ async def check(config: Config, pins: Definitions | None) -> None:
     for name in schemas:
         rule = config.rule_for(name)
         labels = [rule.effect, f"{rule.output} output"]
+        if rule.acts_with:
+            labels[0] += f" (act with {' or '.join(rule.acts_with)})"
         if rule.private:
             labels.append("private")
         note = "" if name in config.tools else "  <- not labelled, treated as risky"

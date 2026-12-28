@@ -1,0 +1,134 @@
+# Pages of a workspace, which other members and guests can write.
+package: "npm:@notionhq/notion-mcp-server"
+version: "2.7.0"  # the version these labels were checked against
+tools:
+  API-get-user:
+    arguments: [user_id]
+    effect: read
+    output: outsider
+    private: true
+  API-get-users:
+    arguments: [start_cursor, page_size]
+    effect: read
+    output: outsider
+    private: true
+  API-get-self:
+    arguments: []
+    effect: read
+    output: outsider
+    private: true
+  API-post-search:
+    arguments: [query, sort, filter, start_cursor, page_size]
+    effect: read
+    output: outsider
+    private: true
+  API-get-block-children:
+    arguments: [block_id, start_cursor, page_size]
+    effect: read
+    output: outsider
+    private: true
+  API-patch-block-children:
+    arguments: [block_id, children, after]
+    effect: act
+    targets: [block_id]
+    output: outsider
+    private: true
+  API-retrieve-a-block:
+    arguments: [block_id]
+    effect: read
+    output: outsider
+    private: true
+  API-update-a-block:
+    arguments: [block_id, type, archived]
+    effect: act
+    targets: [block_id]
+    output: outsider
+    private: true
+  API-delete-a-block:
+    arguments: [block_id]
+    effect: act
+    targets: [block_id]
+    output: outsider
+    private: true
+  API-retrieve-a-page:
+    arguments: [page_id, filter_properties]
+    effect: read
+    output: outsider
+    private: true
+  API-patch-page:
+    arguments: [page_id, properties, in_trash, archived, icon, cover]
+    effect: act
+    targets: [page_id]
+    output: outsider
+    private: true
+  API-post-page:
+    arguments: [parent, properties, children, icon, cover]
+    effect: act
+    targets: [parent]
+    output: outsider
+    private: true
+  API-retrieve-a-page-property:
+    arguments: [page_id, property_id, page_size, start_cursor]
+    effect: read
+    output: outsider
+    private: true
+  API-retrieve-a-comment:
+    arguments: [block_id, start_cursor, page_size]
+    effect: read
+    output: outsider
+    private: true
+  API-create-a-comment:
+    arguments: [parent, rich_text]
+    effect: act
+    output: outsider
+    private: true
+    note: "a comment can notify people"
+  API-query-data-source:
+    arguments: [data_source_id, filter_properties, filter, sorts, start_cursor, page_size, archived, in_trash]
+    effect: read
+    output: outsider
+    private: true
+  API-retrieve-a-data-source:
+    arguments: [data_source_id]
+    effect: read
+    output: outsider
+    private: true
+  API-update-a-data-source:
+    arguments: [data_source_id, title, description, properties]
+    effect: act
+    targets: [data_source_id]
+    output: outsider
+    private: true
+  API-create-a-data-source:
+    arguments: [parent, properties, title]
+    effect: act
+    targets: [parent]
+    output: outsider
+    private: true
+  API-list-data-source-templates:
+    arguments: [data_source_id, start_cursor, page_size]
+    effect: read
+    output: outsider
+    private: true
+  API-retrieve-a-database:
+    arguments: [database_id]
+    effect: read
+    output: outsider
+    private: true
+  API-move-page:
+    arguments: [page_id, parent]
+    effect: act
+    targets: [page_id, parent]
+    output: outsider
+    private: true
+  API-retrieve-page-markdown:
+    arguments: [page_id, include_transcript]
+    effect: read
+    output: outsider
+    private: true
+  API-update-page-markdown:
+    arguments: [page_id, type, replace_content, update_content, insert_content, replace_content_range]
+    effect: act
+    targets: [page_id]
+    output: outsider
+    private: true

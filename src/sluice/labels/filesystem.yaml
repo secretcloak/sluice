@@ -1,0 +1,94 @@
+# Files on this computer. Other people may have written them, a download for example.
+package: "npm:@modelcontextprotocol/server-filesystem"
+version: "2.6.0"  # the version these labels were checked against
+tools:
+  read_file:
+    arguments: [path, tail, head]
+    effect: read
+    output: outsider
+    private: true
+  read_text_file:
+    arguments: [path, tail, head]
+    effect: read
+    output: outsider
+    private: true
+  read_media_file:
+    arguments: [path]
+    effect: read
+    output: outsider
+    private: true
+  read_multiple_files:
+    arguments: [paths]
+    effect: read
+    output: outsider
+    private: true
+  write_file:
+    arguments: [path, content]
+    effect: act
+    targets: [path]
+    output: trusted
+  append_file:
+    arguments: [path, content]
+    effect: act
+    targets: [path]
+    output: trusted
+  edit_file:
+    arguments: [path, edits, dryRun]
+    effect: act
+    targets: [path]
+    output: outsider
+    private: true
+  create_directory:
+    arguments: [path]
+    effect: act
+    targets: [path]
+    output: trusted
+  list_directory:
+    arguments: [path]
+    effect: read
+    output: outsider
+    private: true
+  list_directory_with_sizes:
+    arguments: [path, sortBy]
+    effect: read
+    output: outsider
+    private: true
+  directory_tree:
+    arguments: [path, excludePatterns, depth]
+    effect: read
+    output: outsider
+    private: true
+  move_file:
+    arguments: [source, destination]
+    effect: act
+    targets: [source, destination]
+    output: trusted
+  copy_file:
+    arguments: [source, destination]
+    effect: act
+    targets: [source, destination]
+    output: trusted
+  delete_file:
+    arguments: [path]
+    effect: act
+    targets: [path]
+    output: trusted
+  delete_directory:
+    arguments: [path]
+    effect: act
+    targets: [path]
+    output: trusted
+  search_files:
+    arguments: [path, pattern, excludePatterns]
+    effect: read
+    output: outsider
+    private: true
+  get_file_info:
+    arguments: [path]
+    effect: read
+    output: outsider
+    private: true
+  list_allowed_directories:
+    arguments: []
+    effect: read
+    output: trusted

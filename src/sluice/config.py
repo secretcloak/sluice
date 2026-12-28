@@ -78,6 +78,20 @@ class ToolRule(Strict):
     # The arguments that decide where an action lands: a recipient, an address, a file id.
     # None means every argument.
     targets: tuple[str, ...] | None = None
+    # Arguments that turn a tool which only reads into one that acts, such as a file to save to.
+    acts_with: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _only_a_reader_can_start_to_act(self) -> ToolRule:
+        if self.acts_with and self.effect is not Effect.READ:
+            raise ValueError("acts_with only makes sense together with effect: read")
+        return self
+
+    def only_reads(self, arguments: dict[str, Any]) -> bool:
+        """Whether a call with these arguments changes nothing and sends nothing out."""
+        # False and null mean the same as leaving the argument out. Anything else may count.
+        given = [name for name in self.acts_with if arguments.get(name) not in (None, False)]
+        return self.effect is Effect.READ and not given
 
 
 class Config(Strict):
@@ -98,7 +112,7 @@ class Config(Strict):
             if name not in schemas:
                 raise ConfigError(f"there is no tool called {name!r}")
             known = schemas[name].get("properties", {})
-            for target in rule.targets or ():
+            for target in (*(rule.targets or ()), *rule.acts_with):
                 if target not in known:
                     raise ConfigError(f"{name!r} has no argument called {target!r}")
 

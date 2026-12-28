@@ -1,0 +1,145 @@
+# A browser that may be signed in to your accounts. What a click or a script does depends on the page,
+# so those have no targets.
+package: "npm:@playwright/mcp"
+version: "0.0.88"  # the version these labels were checked against
+tools:
+  browser_close:
+    arguments: []
+    effect: read
+    output: outsider
+    private: true
+  browser_resize:
+    arguments: [width, height]
+    effect: act
+    output: outsider
+    private: true
+  browser_console_messages:
+    arguments: [level, all, filename]
+    effect: read
+    acts_with: [filename]
+    targets: [filename]
+    output: outsider
+    private: true
+  browser_handle_dialog:
+    arguments: [accept, promptText]
+    effect: act
+    output: outsider
+    private: true
+  browser_emulate_media:
+    arguments: [colorScheme, reducedMotion, forcedColors, contrast, media]
+    effect: act
+    output: outsider
+    private: true
+  browser_evaluate:
+    arguments: [element, target, function, filename, format]
+    effect: act
+    output: outsider
+    private: true
+  browser_file_upload:
+    arguments: [paths]
+    effect: act
+    output: outsider
+    private: true
+  browser_drop:
+    arguments: [element, target, paths, data]
+    effect: act
+    output: outsider
+    private: true
+  browser_find:
+    arguments: [text, regex, maxResults, filename]
+    effect: read
+    acts_with: [filename]
+    targets: [filename]
+    output: outsider
+    private: true
+  browser_fill_form:
+    arguments: [fields]
+    effect: act
+    output: outsider
+    private: true
+  browser_press_key:
+    arguments: [key]
+    effect: act
+    output: outsider
+    private: true
+  browser_type:
+    arguments: [element, target, text, submit, slowly]
+    effect: act
+    output: outsider
+    private: true
+  browser_navigate:
+    arguments: [url]
+    effect: act
+    targets: [url]
+    output: outsider
+    private: true
+  browser_navigate_back:
+    arguments: []
+    effect: read
+    output: outsider
+    private: true
+  browser_network_requests:
+    arguments: [static, filter, all, filename]
+    effect: read
+    acts_with: [filename]
+    targets: [filename]
+    output: outsider
+    private: true
+  browser_network_request:
+    arguments: [index, part, filename]
+    effect: read
+    acts_with: [filename]
+    targets: [filename]
+    output: outsider
+    private: true
+  browser_run_code_unsafe:
+    arguments: [code, filename]
+    effect: act
+    output: outsider
+    private: true
+  browser_take_screenshot:
+    arguments: [element, target, type, filename, fullPage, scale, omitBackground]
+    effect: read
+    acts_with: [filename]
+    targets: [filename]
+    output: outsider
+    private: true
+  browser_snapshot:
+    arguments: [target, filename, depth, boxes]
+    effect: read
+    acts_with: [filename]
+    targets: [filename]
+    output: outsider
+    private: true
+  browser_click:
+    arguments: [element, target, doubleClick, button, modifiers]
+    effect: act
+    output: outsider
+    private: true
+  browser_drag:
+    arguments: [startElement, startTarget, endElement, endTarget]
+    effect: act
+    output: outsider
+    private: true
+  browser_hover:
+    arguments: [element, target]
+    effect: act
+    output: outsider
+    private: true
+  browser_select_option:
+    arguments: [element, target, values]
+    effect: act
+    output: outsider
+    private: true
+  browser_tabs:
+    arguments: [action, index, url, isolatedContext]
+    effect: read
+    acts_with: [url]
+    targets: [url]
+    output: outsider
+    private: true
+  browser_wait_for:
+    arguments: [time, text, textGone]
+    effect: read
+    output: outsider
+    private: true

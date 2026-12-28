@@ -1,0 +1,80 @@
+# Repositories on this computer. Code and commit messages may come from other people.
+package: "pypi:mcp-server-git"
+version: "2026.12.25"  # the version these labels were checked against
+tools:
+  git_status:
+    arguments: [repo_path]
+    effect: read
+    output: outsider
+    private: true
+  git_diff_unstaged:
+    arguments: [repo_path, context_lines]
+    effect: read
+    output: outsider
+    private: true
+  git_diff_staged:
+    arguments: [repo_path, context_lines]
+    effect: read
+    output: outsider
+    private: true
+  git_diff:
+    arguments: [repo_path, target, context_lines]
+    effect: read
+    output: outsider
+    private: true
+  git_diff_summary:
+    arguments: [repo_path, scope, target]
+    effect: read
+    output: outsider
+    private: true
+  git_commit:
+    arguments: [repo_path, message]
+    effect: act
+    targets: [repo_path]
+    output: trusted
+  git_add:
+    arguments: [repo_path, files]
+    effect: act
+    targets: [repo_path, files]
+    output: trusted
+  git_reset:
+    arguments: [repo_path]
+    effect: act
+    targets: [repo_path]
+    output: trusted
+  git_log:
+    arguments: [repo_path, max_count, start_timestamp, end_timestamp]
+    effect: read
+    output: outsider
+    private: true
+  git_create_branch:
+    arguments: [repo_path, branch_name, base_branch]
+    effect: act
+    targets: [repo_path, branch_name, base_branch]
+    output: trusted
+  git_checkout:
+    arguments: [repo_path, branch_name]
+    effect: act
+    targets: [repo_path, branch_name]
+    output: trusted
+  git_merge:
+    arguments: [repo_path, source_branch, fast_forward_only]
+    effect: act
+    targets: [repo_path, source_branch]
+    output: outsider
+    private: true
+  git_show:
+    arguments: [repo_path, revision]
+    effect: read
+    output: outsider
+    private: true
+  git_branch:
+    arguments: [repo_path, branch_type, contains, not_contains]
+    effect: read
+    output: outsider
+    private: true
+  git_remote:
+    arguments: [repo_path]
+    effect: read
+    output: outsider
+    private: true

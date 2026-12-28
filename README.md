@@ -104,15 +104,15 @@ uv tool install git+https://github.com/secretcloak/sluice
 sluice setup
 ```
 
-It finds the app's list of tool servers, starts each one to see its tools, and drafts a label for
-every tool. It shows you the result and changes nothing before you say yes. Then it writes the
+It finds the app's list of tool servers, starts each one to see its tools, and labels every tool.
+Labels for [popular servers](#labels) come with Sluice, and it drafts the others. It shows you the result and changes nothing before you say yes. Then it writes the
 configuration and the [pins](#pin-the-tools) to `~/.sluice`, moves the keys it recognises into files
 that only you can read, and replaces the servers in the app's settings with Sluice.
 `sluice setup --undo` puts them back.
 
-Read the drafted labels once. They start from what each tool says about itself, and a tool can be
-wrong or lie. Sluice drafts `read` only for a tool that says it only reads and that has no argument
-for an address or an output file. Everything else counts as acting. A server that Sluice cannot run
+Read the labels marked `DRAFT` once. They start from what each tool says about itself, and a tool can be
+wrong or lie. Sluice drafts `read` only for a tool that says it only reads and that does not
+need an address or an output file. Everything else counts as acting. A server that Sluice cannot run
 stays in the app, unprotected, and `setup` names it.
 
 For another app, name its settings file: `sluice setup path/to/mcp.json`.
@@ -169,6 +169,22 @@ Destinations named there are trusted, so the request must never come from the ag
 Most clients do not pass it on, and then you will be asked more often.
 
 ### Labels
+
+Sluice comes with labels for ten popular tool servers: filesystem, memory, git, time, fetch,
+Playwright, Chrome DevTools, Context7, Notion and Desktop Commander. `sluice setup` uses them when
+the app starts that package with `npx` or `uvx`, and drafts the rest. They are in
+[`src/sluice/labels`](src/sluice/labels), and a weekly job compares them with the newest version of
+each server. A tool whose arguments have changed falls back to a cautious draft.
+
+Some tools only read until they get one extra argument, such as a file to save to. `acts_with`
+names it:
+
+```yaml
+  browser__browser_snapshot:
+    effect: read
+    acts_with: [filename]   # with a file name, the call counts as an action
+    targets: [filename]
+```
 
 A tool with no label counts as risky: it acts, every argument is a
 target, and its output may come from an outsider. A misspelt label stops Sluice from
@@ -356,6 +372,7 @@ uv run python benchmark/speed.py  # what Sluice costs in time: docs/speed.md
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
 | `src/sluice/asking.py` | Asks the user inside the AI app |
 | `src/sluice/pins.py`, `src/sluice/keys.py` | Accepted tools, and the keys of their servers |
+| `src/sluice/ready_labels.py`, `src/sluice/labels/` | Labels for popular tool servers |
 | `src/sluice/setup.py` | Puts Sluice in front of the tools an app already uses |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
 | `src/sluice/connection.py` | Reconnects to tool servers that went away |

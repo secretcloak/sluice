@@ -1,0 +1,14 @@
+# Public documentation, which anyone can submit.
+package: "npm:@upstash/context7-mcp"
+version: "4.9.20"  # the version these labels were checked against
+tools:
+  resolve-library-id:
+    arguments: [query, libraryName]
+    effect: read
+    output: outsider
+    note: "the question goes to Context7, an outside service"
+  query-docs:
+    arguments: [libraryId, query, language, version]
+    effect: read
+    output: outsider
+    note: "the question goes to Context7, an outside service"
