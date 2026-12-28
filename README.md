@@ -232,8 +232,12 @@ shorter note inside a longer one, and text that a tool rewords or translates aft
 
 ## Approving a call
 
-When a call has to wait, the agent is told so and can tell the user. The user looks at it in
-their own terminal:
+When a call has to wait, Sluice asks the user inside the AI app, if the app supports MCP's
+elicitation. The question shows the exact call and the reason. Only choosing "Allow once" lets it
+through. Closing the question decides nothing.
+
+In every other app the agent is told that the call waits, and the user looks at it in their own
+terminal:
 
 ```
 sluice pending          # what is waiting, and why
@@ -243,6 +247,11 @@ sluice deny <id>
 
 An approval covers that exact call, in that session, once, within ten minutes. Changing a
 single character of the call needs a new approval. Blocked calls cannot be approved.
+
+The app passes on the user's answer, so this trusts the app. Use `sluice run --ask terminal` for an
+agent program that might answer such questions by itself. Calls of more than about 2,000 characters
+are never asked in the app. The shared service does not ask there either: its approvals belong in
+the [dashboard](#the-dashboard).
 
 `approve` only works at a terminal, so a script cannot answer by accident. That does not stop an
 agent that can run any command under your account. Do not give such an agent a shell on the
@@ -345,6 +354,7 @@ uv run python benchmark/speed.py  # what Sluice costs in time: docs/speed.md
 | `src/sluice/leaks.py` | Recognises copies of private data |
 | `src/sluice/marks.py` | Recognises what earlier sessions saved |
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
+| `src/sluice/asking.py` | Asks the user inside the AI app |
 | `src/sluice/pins.py`, `src/sluice/keys.py` | Accepted tools, and the keys of their servers |
 | `src/sluice/setup.py` | Puts Sluice in front of the tools an app already uses |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |

@@ -76,3 +76,8 @@ def _url_allowed(value: str, pattern: str) -> bool:
     if allowed.path.endswith("*"):
         return path.startswith(allowed.path[:-1])
     return path == allowed.path and not url.query
+
+
+def printable(text: str) -> str:
+    """An attacker may have written this. Control codes could redraw what a person sees."""
+    return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in text)

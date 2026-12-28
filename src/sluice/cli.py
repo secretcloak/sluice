@@ -19,6 +19,7 @@ from .audit import AuditError, verify, verify_lines
 from .config import Config, ConfigError, load_config
 from .gateway import open_tools, run
 from .pins import Definitions, differences, load_pins, pin_file, save_pins
+from .text import printable
 
 if TYPE_CHECKING:
     from .database import Database
@@ -84,7 +85,7 @@ def _use_config(args: argparse.Namespace) -> int:
                 "The tools are not pinned. Pin them with: sluice pin", args.config, file=sys.stderr
             )
         if args.command == "run":
-            asyncio.run(run(config, args.state, args.task, pins))
+            asyncio.run(run(config, args.state, args.task, pins, args.ask == "app"))
         elif args.command == "check":
             asyncio.run(check(config, pins))
         else:
@@ -147,15 +148,10 @@ def _find(error: BaseException, kind: type[Exception]) -> BaseException | None:
 
 
 def _show(request: Request) -> None:
-    agent = f"  (agent {_printable(request.agent)})" if request.agent else ""
-    print(f"{request.id}  {_printable(request.tool)}{agent}")
+    agent = f"  (agent {printable(request.agent)})" if request.agent else ""
+    print(f"{request.id}  {printable(request.tool)}{agent}")
     print(f"    why:  {request.reason}")
-    print(f"    call: {_printable(request.arguments)}")
-
-
-def _printable(text: str) -> str:
-    """An attacker may have written this. Control codes could redraw what the person sees."""
-    return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in text)
+    print(f"    call: {printable(request.arguments)}")
 
 
 def _pending(args: argparse.Namespace) -> int:
@@ -277,6 +273,13 @@ def _parser() -> argparse.ArgumentParser:
         default=os.environ.get("SLUICE_TASK", ""),
         help="what the user asked for, passed on by the host app; "
         "destinations named here are trusted (default: $SLUICE_TASK)",
+    )
+    run.add_argument(
+        "--ask",
+        choices=("app", "terminal"),
+        default="app",
+        help="where a held call is approved. With `app`, the agent's app shows the question if it "
+        "can, and `sluice approve` works as well (default: app)",
     )
     checker = commands.add_parser("check", help="show how every tool is labelled")
     pinner = commands.add_parser("pin", help="accept the tools, and block later changes")
