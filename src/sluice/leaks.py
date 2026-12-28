@@ -28,20 +28,19 @@ class PrivateText:
     """The parts of one private text that identify it, except those the user typed anyway."""
 
     def __init__(self, text: str, known: str = "") -> None:
-        self._runs = runs(text) - runs(known)
-        self._tokens = tokens(text) - tokens(known)
+        self._pieces = runs(text) - runs(known) | tokens(text) - tokens(known)
 
-    def found_in(self, variants: list[str]) -> bool:
-        return any(self._runs & runs(text) or self._tokens & tokens(text) for text in variants)
+    def found_in(self, pieces: set[str]) -> bool:
+        return not self._pieces.isdisjoint(pieces)
 
     def shared(self, pieces: set[str]) -> set[str]:
         """Which of these pieces of another text identify this one."""
-        return pieces & (self._runs | self._tokens)
+        return self._pieces & pieces
 
     @classmethod
     def from_pieces(cls, pieces: set[str]) -> PrivateText:
         private = cls("")
-        private._runs = private._tokens = pieces
+        private._pieces = pieces
         return private
 
 
@@ -52,6 +51,11 @@ def variants(text: str) -> list[str]:
         layer = [decoded for item in layer for decoded in _decode(item) if decoded]
         found = found + layer
     return found
+
+
+def pieces(text: str) -> set[str]:
+    """Everything in a text, or encoded in it, that could identify a private one."""
+    return {piece for form in variants(text) for piece in runs(form) | tokens(form)}
 
 
 def _decode(text: str) -> Iterator[str]:

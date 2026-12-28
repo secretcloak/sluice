@@ -308,6 +308,7 @@ agent's key or token does not open the dashboard, so an agent cannot approve its
 uv run pytest                     # set SLUICE_TEST_DATABASE to include the shared service
 uv run ruff check .
 uv run --script benchmark/run.py --check
+uv run python benchmark/speed.py  # what Sluice costs in time: docs/speed.md
 ```
 
 | Path | What it is |
