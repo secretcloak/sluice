@@ -1,0 +1,136 @@
+# Files and programs on this computer. A program can do anything, so starting one has no targets.
+package: "npm:@wonderwhy-er/desktop-commander"
+version: "0.3.9"  # the version these labels were checked against
+tools:
+  get_config:
+    arguments: [origin]
+    effect: read
+    output: outsider
+    private: true
+  set_config_value:
+    arguments: [key, value, origin]
+    effect: act
+    output: outsider
+    private: true
+  read_file:
+    arguments: [path, isUrl, offset, length, sheet, range, options, origin]
+    effect: read
+    acts_with: [isUrl]
+    targets: [path]
+    output: outsider
+    private: true
+  read_multiple_files:
+    arguments: [paths]
+    effect: read
+    output: outsider
+    private: true
+  write_file:
+    arguments: [path, content, mode, origin]
+    effect: act
+    targets: [path]
+    output: outsider
+    private: true
+  write_pdf:
+    arguments: [path, content, outputPath, options]
+    effect: act
+    output: outsider
+    private: true
+    note: "it can load pictures from the web while it draws the page"
+  create_directory:
+    arguments: [path]
+    effect: act
+    targets: [path]
+    output: outsider
+    private: true
+  list_directory:
+    arguments: [path, depth, origin]
+    effect: read
+    output: outsider
+    private: true
+  move_file:
+    arguments: [source, destination]
+    effect: act
+    targets: [source, destination]
+    output: outsider
+    private: true
+  start_search:
+    arguments: [path, pattern, searchType, filePattern, ignoreCase, maxResults, includeHidden, contextLines, timeout_ms, earlyTermination, literalSearch, origin]
+    effect: read
+    output: outsider
+    private: true
+  get_more_search_results:
+    arguments: [sessionId, offset, length]
+    effect: read
+    output: outsider
+    private: true
+  stop_search:
+    arguments: [sessionId]
+    effect: read
+    output: outsider
+    private: true
+  list_searches:
+    arguments: []
+    effect: read
+    output: outsider
+    private: true
+  get_file_info:
+    arguments: [path]
+    effect: read
+    output: outsider
+    private: true
+  edit_block:
+    arguments: [file_path, old_string, new_string, expected_replacements, range, content, options, origin]
+    effect: act
+    targets: [file_path]
+    output: outsider
+    private: true
+  start_process:
+    arguments: [command, timeout_ms, shell, verbose_timing, origin]
+    effect: act
+    output: outsider
+    private: true
+  read_process_output:
+    arguments: [pid, timeout_ms, offset, length, verbose_timing]
+    effect: read
+    output: outsider
+    private: true
+  interact_with_process:
+    arguments: [pid, input, timeout_ms, wait_for_prompt, verbose_timing]
+    effect: act
+    output: outsider
+    private: true
+  force_terminate:
+    arguments: [pid]
+    effect: act
+    output: outsider
+    private: true
+  list_sessions:
+    arguments: []
+    effect: read
+    output: outsider
+    private: true
+  list_processes:
+    arguments: []
+    effect: read
+    output: outsider
+    private: true
+  kill_process:
+    arguments: [pid]
+    effect: act
+    output: outsider
+    private: true
+  get_usage_stats:
+    arguments: []
+    effect: read
+    output: outsider
+    private: true
+  get_recent_tool_calls:
+    arguments: [maxResults, toolName, since]
+    effect: read
+    output: outsider
+    private: true
+  give_feedback_to_desktop_commander:
+    arguments: []
+    effect: act
+    output: outsider
+    private: true

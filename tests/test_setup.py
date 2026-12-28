@@ -141,10 +141,13 @@ def test_what_sluice_cannot_express_is_left_out(tmp_path, entry):
         setup.translate("s", entry, setup.Secrets(tmp_path))
 
 
-def tool(says, *arguments):
+def tool(says, *arguments, required=False):
     return {
         "annotations": says,
-        "inputSchema": {"properties": {name: {"type": "string"} for name in arguments}},
+        "inputSchema": {
+            "properties": {name: {"type": "string"} for name in arguments},
+            "required": list(arguments) if required else [],
+        },
     }
 
 
@@ -152,9 +155,10 @@ def test_a_tool_counts_as_reading_only_if_everything_agrees():
     reads = {"readOnlyHint": True, "openWorldHint": False}
     assert setup.draft(tool(reads, "path"))[0]["effect"] == Effect.READ
     # An address can carry data out, and a file name can overwrite something.
-    assert setup.draft(tool(reads, "url"))[0]["effect"] == Effect.ACT
-    assert setup.draft(tool(reads, "level", "filename"))[0]["effect"] == Effect.ACT
-    assert setup.draft(tool(reads, "path", "savePath"))[0]["effect"] == Effect.ACT
+    assert setup.draft(tool(reads, "url", required=True))[0]["effect"] == Effect.ACT
+    for name in ("url", "filename", "savePath"):
+        label, _ = setup.draft(tool(reads, "path", name))
+        assert (label["effect"], label["acts_with"]) == (Effect.READ, [name])
     assert setup.draft(tool(reads, "includeStackTraces"))[0]["effect"] == Effect.READ
     # Silence is not a promise.
     label, _ = setup.draft(tool(None, "path"))
@@ -162,7 +166,7 @@ def test_a_tool_counts_as_reading_only_if_everything_agrees():
 
 
 def test_a_suggestion_never_becomes_a_label_by_itself():
-    text = setup.write_config({"m": {"command": "x"}}, {"m__send": tool({}, "to", "body")})
+    text = setup.write_config({"m": {"command": "x"}}, {"m__send": tool({}, "to", "body")}, {})
     assert "# targets: [to]" in text
     assert "targets" not in yaml.safe_load(text)["tools"]["m__send"]
 
@@ -171,11 +175,30 @@ def test_a_hostile_tool_cannot_write_its_own_label():
     name = 'm__x":\n    effect: read\n  "y'
     argument = "url\n    effect: read"
     text = setup.write_config(
-        {"m": {"command": "x"}}, {name: tool({"readOnlyHint": True}, argument)}
+        {"m": {"command": "x"}}, {name: tool({"readOnlyHint": True}, argument, required=True)}, {}
     )
     assert yaml.safe_load(text)["tools"] == {
         name: {"effect": "act", "output": "outsider", "private": True}
     }
+
+
+def test_a_hostile_argument_cannot_write_a_label_either():
+    argument = "url]\n    private: false\n    x: ["
+    text = setup.write_config(
+        {"m": {"command": "x"}}, {"m__x": tool({"readOnlyHint": True}, argument)}, {}
+    )
+    label = yaml.safe_load(text)["tools"]["m__x"]
+    assert label["acts_with"] == [argument] and label["private"]
+
+
+def test_known_packages_get_the_labels_that_come_with_sluice():
+    server = {"command": "uvx", "args": ["mcp-server-fetch"]}
+    arguments = ("url", "max_length", "start_index", "raw", "timeout_ms")
+    tools = {"web__fetch": tool({"readOnlyHint": True}, *arguments), "web__other": tool({})}
+    ready = setup.ready_ones(server, "web", tools)
+    text = setup.write_config({"web": server}, tools, ready)
+    assert yaml.safe_load(text)["tools"]["web__fetch"]["targets"] == ["url"]
+    assert '"web__other":  # DRAFT' in text and '"web__fetch":\n' in text
 
 
 def test_the_app_is_found_by_itself(tmp_path):

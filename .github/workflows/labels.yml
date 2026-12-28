@@ -1,0 +1,31 @@
+# The labels that come with Sluice are only used for tools they still fit. This says when a new
+# version of a popular tool server has changed, so that its labels can be reviewed again.
+name: Ready-made labels
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: ["src/sluice/labels/**", "scripts/check_labels.py", ".github/workflows/labels.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # the servers are other people's programs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python -m pip install uv
+      - run: uv sync --locked
+      - run: uv run python scripts/check_labels.py

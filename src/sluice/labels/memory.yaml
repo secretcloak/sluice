@@ -1,0 +1,49 @@
+# Notes that the agent keeps for later sessions. It may have copied them from anywhere.
+package: "npm:@modelcontextprotocol/server-memory"
+version: "2.2.4"  # the version these labels were checked against
+tools:
+  create_entities:
+    arguments: [entities]
+    effect: act
+    output: outsider
+    private: true
+  create_relations:
+    arguments: [relations]
+    effect: act
+    output: outsider
+    private: true
+  add_observations:
+    arguments: [observations]
+    effect: act
+    output: outsider
+    private: true
+  delete_entities:
+    arguments: [entityNames]
+    effect: act
+    output: outsider
+    private: true
+  delete_observations:
+    arguments: [deletions]
+    effect: act
+    output: outsider
+    private: true
+  delete_relations:
+    arguments: [relations]
+    effect: act
+    output: outsider
+    private: true
+  read_graph:
+    arguments: [entityTypes, observationLimit]
+    effect: read
+    output: outsider
+    private: true
+  search_nodes:
+    arguments: [query, limit, observationLimit]
+    effect: read
+    output: outsider
+    private: true
+  open_nodes:
+    arguments: [names, observationLimit]
+    effect: read
+    output: outsider
+    private: true

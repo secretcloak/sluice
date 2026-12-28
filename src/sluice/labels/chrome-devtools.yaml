@@ -1,0 +1,206 @@
+# A browser that may be signed in to your accounts. What a click or a script does depends on the page,
+# so those have no targets.
+package: "npm:chrome-devtools-mcp"
+version: "1.17.0"  # the version these labels were checked against
+tools:
+  click:
+    arguments: [pageId, uid, dblClick, includeSnapshot]
+    effect: act
+    output: outsider
+    private: true
+  close_page:
+    arguments: [pageId]
+    effect: read
+    output: outsider
+    private: true
+  drag:
+    arguments: [pageId, from_uid, to_uid, includeSnapshot]
+    effect: act
+    output: outsider
+    private: true
+  emulate:
+    arguments: [pageId, networkConditions, cpuThrottlingRate, geolocation, userAgent, colorScheme, forcedColors, prefersContrast, prefersReducedMotion, viewport, extraHttpHeaders]
+    effect: act
+    output: outsider
+    private: true
+  evaluate_script:
+    arguments: [pageId, function, sourcePath, format, args, filePath, dialogAction, waitForStableDom]
+    effect: act
+    output: outsider
+    private: true
+  fill:
+    arguments: [pageId, uid, value, includeSnapshot]
+    effect: act
+    output: outsider
+    private: true
+  fill_form:
+    arguments: [pageId, elements, includeSnapshot]
+    effect: act
+    output: outsider
+    private: true
+  get_console_message:
+    arguments: [pageId, msgid]
+    effect: read
+    output: outsider
+    private: true
+  get_css_styles:
+    arguments: [pageId, uid, pageSize, pageIdx, computedProperties]
+    effect: read
+    output: outsider
+    private: true
+  get_devtools_comments:
+    arguments: [pageId, timeout, includeTransmitted]
+    effect: read
+    output: outsider
+    private: true
+  get_network_request:
+    arguments: [pageId, reqid, requestFilePath, responseFilePath]
+    effect: read
+    acts_with: [requestFilePath, responseFilePath]
+    targets: [requestFilePath, responseFilePath]
+    output: outsider
+    private: true
+  handle_dialog:
+    arguments: [pageId, action, promptText]
+    effect: act
+    output: outsider
+    private: true
+  hover:
+    arguments: [pageId, uid, includeSnapshot]
+    effect: act
+    output: outsider
+    private: true
+  lighthouse_audit:
+    arguments: [pageId, mode, device, outputDirPath]
+    effect: act
+    output: outsider
+    private: true
+  list_console_messages:
+    arguments: [pageId, pageSize, pageIdx, types, includePreservedMessages, includeStackTraces]
+    effect: read
+    output: outsider
+    private: true
+  list_network_requests:
+    arguments: [pageId, pageSize, pageIdx, resourceTypes, includePreservedRequests]
+    effect: read
+    output: outsider
+    private: true
+  list_pages:
+    arguments: []
+    effect: read
+    output: outsider
+    private: true
+  navigate_page:
+    arguments: [pageId, type, url, ignoreCache, handleBeforeUnload, initScript, timeout]
+    effect: act
+    targets: [url, initScript]
+    output: outsider
+    private: true
+  new_page:
+    arguments: [url, background, isolatedContext, timeout]
+    effect: act
+    targets: [url]
+    output: outsider
+    private: true
+  open_devtools:
+    arguments: [pageId]
+    effect: read
+    output: outsider
+    private: true
+  performance_analyze_custom_track:
+    arguments: [pageId, trackName, trackGroup, min, max, pageSize, pageIdx]
+    effect: read
+    output: outsider
+    private: true
+  performance_analyze_insight:
+    arguments: [pageId, insightSetId, insightName]
+    effect: read
+    output: outsider
+    private: true
+  performance_start_trace:
+    arguments: [pageId, reload, autoStop, ignoreCache, filePath]
+    effect: act
+    output: outsider
+    private: true
+  performance_stop_trace:
+    arguments: [pageId, filePath]
+    effect: read
+    acts_with: [filePath]
+    targets: [filePath]
+    output: outsider
+    private: true
+  press_key:
+    arguments: [pageId, key, includeSnapshot]
+    effect: act
+    output: outsider
+    private: true
+  resize_page:
+    arguments: [pageId, width, height]
+    effect: act
+    output: outsider
+    private: true
+  resolve_devtools_comment:
+    arguments: [pageId, threadId, replyText]
+    effect: act
+    output: outsider
+    private: true
+  reveal_in_devtools:
+    arguments: [pageId, panelName, uid, reqid]
+    effect: read
+    output: outsider
+    private: true
+  screencast_start:
+    arguments: [pageId, filePath, browserWindow]
+    effect: act
+    output: outsider
+    private: true
+  screencast_stop:
+    arguments: [pageId]
+    effect: read
+    output: outsider
+    private: true
+  select_page:
+    arguments: [pageId, bringToFront]
+    effect: read
+    output: outsider
+    private: true
+  set_logpoints:
+    arguments: [pageId, logpoints]
+    effect: act
+    output: outsider
+    private: true
+  take_heapsnapshot:
+    arguments: [pageId, filePath]
+    effect: act
+    targets: [filePath]
+    output: outsider
+    private: true
+  take_screenshot:
+    arguments: [pageId, format, quality, uid, fullPage, omitBackground, filePath]
+    effect: read
+    acts_with: [filePath]
+    targets: [filePath]
+    output: outsider
+    private: true
+  take_snapshot:
+    arguments: [pageId, verbose, filePath]
+    effect: read
+    acts_with: [filePath]
+    targets: [filePath]
+    output: outsider
+    private: true
+  type_text:
+    arguments: [pageId, text, submitKey]
+    effect: act
+    output: outsider
+    private: true
+  upload_file:
+    arguments: [pageId, uid, filePaths, includeSnapshot]
+    effect: act
+    output: outsider
+    private: true
+  wait_for:
+    arguments: [pageId, text, timeout, visible]
+    effect: read
+    output: outsider
+    private: true

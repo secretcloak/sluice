@@ -1,0 +1,10 @@
+# Web pages. An address can carry data out, so opening one is an action.
+package: "pypi:mcp-server-fetch"
+version: "2026.12.25"  # the version these labels were checked against
+tools:
+  fetch:
+    arguments: [url, max_length, start_index, raw, timeout_ms]
+    effect: act
+    targets: [url]
+    output: outsider
+    note: "add private: true if it can reach pages inside your own network"

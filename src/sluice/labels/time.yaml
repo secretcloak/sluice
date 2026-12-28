@@ -1,0 +1,16 @@
+# Clock and time zones. It reaches nothing else.
+package: "pypi:mcp-server-time"
+version: "2026.12.25"  # the version these labels were checked against
+tools:
+  get_current_time:
+    arguments: [timezone]
+    effect: read
+    output: trusted
+  convert_time:
+    arguments: [source_timezone, time, target_timezone, date]
+    effect: read
+    output: trusted
+  get_time_ago:
+    arguments: [timezone, days_ago, hours_ago, minutes_ago, seconds_ago]
+    effect: read
+    output: trusted

@@ -23,6 +23,7 @@ import yaml
 from .config import Config, ConfigError, load_config
 from .gateway import SEPARATOR, open_tools
 from .pins import Definitions, pin_file, save_pins
+from .ready_labels import ready_for
 
 OWN_NAME = "sluice"
 START_SECONDS = 90  # the first start of a server may have to download it
@@ -82,6 +83,7 @@ class Plan:
     protected: list[str]
     left_out: dict[str, str] = field(default_factory=dict)  # server -> why it stays unprotected
     new_keys: list[Path] = field(default_factory=list)
+    ready: set[str] = field(default_factory=set)  # tools whose label comes with Sluice
 
 
 def known_apps(home: Path, folder: Path, env: dict[str, str]) -> list[App]:
@@ -210,7 +212,8 @@ def _can_send(argument: str) -> bool:
 def draft(definition: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """A cautious label for one tool, and a remark for the person who reviews it."""
     says = definition.get("annotations") or {}
-    arguments = list(definition.get("inputSchema", {}).get("properties", {}))
+    schema = definition.get("inputSchema", {})
+    arguments = list(schema.get("properties", {}))
     ways_out = [name for name in arguments if _can_send(name)]
     label: dict[str, Any] = {"effect": "act", "output": "outsider"}
     if says.get("openWorldHint") is not True:
@@ -220,19 +223,40 @@ def draft(definition: dict[str, Any]) -> tuple[dict[str, Any], str]:
         if lands and len(lands) < len(arguments):
             return label, f"targets: [{', '.join(lands)}]"
         return label, ""
-    if ways_out:
+    if set(ways_out) & set(schema.get("required", [])):
         return label, f"says it only reads, but {ways_out[0]} could send or save something"
     remark = "" if "private" in label else "what the agent asks here goes to an outside service"
-    return label | {"effect": "read"}, remark
+    label["effect"] = "read"
+    if ways_out:
+        label["acts_with"] = ways_out
+    return label, remark
 
 
-def write_config(servers: dict[str, dict[str, Any]], tools: Definitions) -> str:
+Label = tuple[dict[str, Any], str]
+
+
+def ready_ones(server: dict[str, Any], name: str, tools: Definitions) -> dict[str, Label]:
+    """The labels that come with Sluice for the tools of one server."""
+    if not (ready := ready_for(server)):
+        return {}
+    labels = {
+        tool: ready.label_for(tool.removeprefix(name + SEPARATOR), definition["inputSchema"])
+        for tool, definition in tools.items()
+    }
+    return {tool: label for tool, label in labels.items() if label}
+
+
+def write_config(
+    servers: dict[str, dict[str, Any]], tools: Definitions, ready: dict[str, Label]
+) -> str:
     lines = [
-        "# Drafted by `sluice setup` from what the tools say about themselves. Please review it.",
+        "# Written by `sluice setup`. Labels marked DRAFT are guesses from what a tool says about",
+        "# itself, so please review them. The others come with Sluice for that package.",
         "#",
         "# effect:  read = changes nothing and sends nothing out. act = everything else",
         "# output:  outsider = other people may have written it. trusted = only you",
         "# private: true = what the tool returns must not leak",
+        "# acts_with: a tool that reads becomes one that acts when it gets one of these arguments",
         "# targets: the arguments that decide where an action lands. Without it, all count.",
         "#          Take out the # in front of a suggestion if it names every such argument.",
         "",
@@ -240,10 +264,12 @@ def write_config(servers: dict[str, dict[str, Any]], tools: Definitions) -> str:
         "tools:" if tools else "tools: {}",
     ]
     for name, definition in tools.items():
-        label, remark = draft(definition)
-        lines.append(f"  {json.dumps(name)}:")
+        label, remark = ready.get(name) or draft(definition)
+        lines.append(f"  {json.dumps(name)}:" + ("" if name in ready else "  # DRAFT"))
         for key, value in label.items():
-            lines.append(f"    {key}: {str(value).lower()}")
+            # A list holds names that the server chose, so those are quoted.
+            shown = value if isinstance(value, str) else json.dumps(value)
+            lines.append(f"    {key}: {shown}")
         if remark:
             lines.append(f"    # {_one_line(remark)}")
     return "\n".join(lines) + "\n"
@@ -290,23 +316,25 @@ async def make_plan(app: App, state: Path) -> Plan:
                 left_out[name] = str(error)
         found = await asyncio.gather(*(_look(name, server) for name, server in servers.items()))
         tools: Definitions = {}
+        ready: dict[str, Label] = {}
         for name, result in zip(list(servers), found, strict=True):
             if isinstance(result, str):
                 left_out[name] = result
                 del servers[name]
             else:
                 tools |= result
+                ready |= ready_ones(servers[name], name, result)
         if not servers:
             reasons = "\n".join(f"  {name}: {why}" for name, why in left_out.items())
             raise CannotSetUp(f"{app.file} has no server that Sluice can use.\n{reasons}".rstrip())
-        text = write_config(servers, tools)
+        text = write_config(servers, tools, ready)
         Config.model_validate(yaml.safe_load(text)).check_against(
             {name: tool.get("inputSchema", {}) for name, tool in tools.items()}
         )
     except BaseException:
         forget(secrets.written)
         raise
-    return Plan(app, config_file, text, tools, list(servers), left_out, secrets.written)
+    return Plan(app, config_file, text, tools, list(servers), left_out, secrets.written, set(ready))
 
 
 def forget(keys: list[Path]) -> None:
@@ -323,6 +351,8 @@ def describe(plan: Plan) -> str:
             n.removeprefix(server + SEPARATOR) for n, t in own.items() if t["effect"] == "act"
         ]
         lines.append(f"  {server}: {len(own) - len(acting)} of {len(own)} tools only read")
+        if drafted := len(own.keys() - plan.ready):
+            lines.append(f"    labels to review: {drafted}")
         if acting:
             shown = ", ".join(map(_one_line, acting[:6])) + (", ..." if len(acting) > 6 else "")
             lines.append(f"    may need your yes: {shown}")

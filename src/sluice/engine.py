@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from .config import Config, Effect, Output
+from .config import Config, Output
 from .leaks import PrivateText, pieces
 from .marks import Marks, MemoryMarks, name_prints, private_prints, text_prints
 from .text import leaves, mentions, normalise, target_allowed
@@ -117,7 +117,7 @@ class Session:
 
     def leave_marks(self, tool: str, arguments: dict[str, Any]) -> None:
         """Remember what this call may save. Call this before the call is made."""
-        if self.config.rule_for(tool).effect is Effect.READ:
+        if self.config.rule_for(tool).only_reads(arguments):
             return
         self._mark([value for argument in arguments.values() for value in leaves(argument)])
 
@@ -137,7 +137,7 @@ class Session:
 
     def decide(self, tool: str, arguments: dict[str, Any]) -> Decision:
         rule = self.config.rule_for(tool)
-        if rule.effect is Effect.READ:
+        if rule.only_reads(arguments):
             return Decision(Verdict.ALLOW, "the tool only reads")
         if self.forgotten:
             reason = "the gateway no longer knows what this session has read"
