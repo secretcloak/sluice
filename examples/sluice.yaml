@@ -1,0 +1,24 @@
+# Protects an agent that can read and write files in one folder.
+# Look at every tool and its label with: sluice check sluice.yaml
+servers:
+  files:
+    command: npx
+    args: [-y, "@modelcontextprotocol/server-filesystem", /home/me/documents]
+
+# Tools that are not listed here count as risky.
+tools:
+  files__list_directory:
+    effect: read
+    output: outsider # names of downloaded files are chosen by other people
+  files__read_text_file:
+    effect: read
+    output: outsider
+    private: true
+  files__write_file:
+    effect: act
+    output: trusted
+    targets: [path]
+
+# Destinations that are always fine.
+allow_targets:
+  - "*@office.example"

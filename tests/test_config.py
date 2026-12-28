@@ -1,15 +1,16 @@
 """Labels must be exact, and a tool nobody labelled counts as risky."""
 
 import sys
+from pathlib import Path
 
 import pytest
 import yaml
 
-from demo.office import LABELS, ROOT
 from sluice.cli import main
-from sluice.config import Config, Effect, Output
+from sluice.config import Config, Effect, Output, load_config
+from sluice.demo.office import LABELS
 
-FILES = {"command": sys.executable, "args": ["-m", "demo.files_server"], "cwd": str(ROOT)}
+FILES = {"command": sys.executable, "args": ["-m", "sluice.demo.files_server"]}
 
 
 @pytest.fixture
@@ -27,6 +28,10 @@ def test_an_unlabelled_tool_is_treated_as_risky():
     assert rule.effect is Effect.ACT
     assert rule.output is Output.OUTSIDER
     assert rule.targets is None  # every argument counts as a destination
+
+
+def test_the_example_is_valid():
+    assert load_config(Path(__file__).parent.parent / "examples" / "sluice.yaml").tools
 
 
 def test_check_shows_labels_and_points_out_missing_ones(write, capsys):
@@ -61,3 +66,10 @@ def test_the_same_tool_cannot_be_labelled_twice(tmp_path, capsys):
     )
     assert main(["check", str(path)]) == 2
     assert "set twice" in capsys.readouterr().err
+
+
+def test_a_server_that_does_not_start_is_named(tmp_path, capsys):
+    path = tmp_path / "sluice.yaml"
+    path.write_text("servers: {broken: {command: no-such-program}}", "utf-8")
+    assert main(["check", str(path)]) == 2
+    assert "'broken' did not start: no-such-program" in capsys.readouterr().err

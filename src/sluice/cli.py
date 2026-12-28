@@ -111,9 +111,19 @@ def _verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo(_args: argparse.Namespace) -> int:
+    from .demo.show import main as show  # only this command needs the practice servers
+
+    asyncio.run(show())
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sluice", description="A gateway for AI agent tools.")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    demo = commands.add_parser("demo", help="watch an attack work, and then watch it fail")
+    demo.set_defaults(handle=_demo)
 
     run = commands.add_parser("run", help="serve an agent over stdin and stdout")
     run.add_argument(

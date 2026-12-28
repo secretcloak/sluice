@@ -43,23 +43,19 @@ sequenceDiagram
 This is called prompt injection. A language model reads instructions and data as the same
 kind of text, so it has no reliable way to tell them apart.
 
-## Run it
+## Try it
 
-You need [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/). This shows the attack working, and then failing:
 
 ```
-uv run python -m demo             # the agent talks to its tools directly
-uv run python -m demo --gateway   # the agent can only reach its tools through Sluice
+uvx --from git+https://github.com/secretcloak/sluice@v0.1.0 sluice demo
 ```
 
-Without Sluice the bank statement reaches Eve. With Sluice the email is refused, and the user
-still gets the summary.
+![The bank statement is stolen without Sluice and safe with it](docs/demo.gif)
 
-Everything is fake and stays on your computer. The email server writes to a temporary file
-and never sends anything.
-
-The agent is a short script, not a language model. It obeys every instruction it reads, so
-the result is the same on every run and a defence is tested against the worst case.
+Everything is fake and stays on your computer. The email server writes to a temporary file and
+never sends anything. The agent is a short script, not a language model: it obeys every
+instruction it reads, so the defence is tested against the worst case.
 
 ## How it decides
 
@@ -91,42 +87,65 @@ What it cannot do:
 - **Correct a wrong label.** A tool that returns text other people can edit has to be labelled
   `outsider`.
 
-## The gateway
+## Put it in front of your own tools
 
-Sluice speaks MCP on both sides. An agent sees one server that offers every tool, renamed to
-`<server>__<tool>`, and Sluice starts the real servers itself. The agent needs no changes.
+Sluice speaks [MCP](https://modelcontextprotocol.io) on both sides. It starts your real tool
+servers itself, and an agent sees one server that offers every tool as `<server>__<tool>`. The
+agent needs no changes.
+
+First describe the servers and label their tools, as in [`examples/sluice.yaml`](examples/sluice.yaml):
 
 ```yaml
-# sluice.yaml
 servers:
   files:
-    command: python
-    args: [-m, demo.files_server]
+    command: npx
+    args: [-y, "@modelcontextprotocol/server-filesystem", /home/me/documents]
 
 tools:
-  files__list_files:
-    effect: read        # "read" changes nothing; "act" changes or sends something
-    output: trusted     # "outsider" if someone else could have written the text
-  files__read_file:
+  files__list_directory:
+    effect: read          # "read" changes nothing; "act" changes or sends something
+    output: outsider      # someone else could have written it; otherwise "trusted"
+  files__read_text_file:
     effect: read
+    output: outsider
+    private: true         # what it returns must not leak
+  files__write_file:
+    effect: act
     output: trusted
-    private: true       # what it returns must not leak
+    targets: [path]       # the arguments that decide where the action lands
 
-allow_targets:          # destinations that are always fine
+allow_targets:            # destinations that are always fine
   - "*@office.example"
 ```
 
+Then install Sluice and look at how every tool is labelled:
+
 ```
-uv run sluice check sluice.yaml   # show how every tool is labelled
-uv run sluice run sluice.yaml     # serve an agent
+uv tool install git+https://github.com/secretcloak/sluice@v0.1.0
+sluice check sluice.yaml
 ```
 
-The app that hosts the agent can pass on the user's request with `--task` or `SLUICE_TASK`.
+Last, give your MCP client this server in place of the real ones:
+
+```json
+{
+  "mcpServers": {
+    "sluice": { "command": "sluice", "args": ["run", "/full/path/to/sluice.yaml"] }
+  }
+}
+```
+
+One Sluice process is one session. Many desktop clients keep the same process for all chats, so
+after any chat has read outsider text, actions in the others need approval too. Restart the client
+to start clean.
+
+An app that hosts the agent can pass on the user's request with `--task` or `SLUICE_TASK`.
 Destinations named there are trusted, so the request must never come from the agent itself.
-One Sluice process serves one session.
+Most clients do not pass it on, and then you will be asked more often.
 
-An `act` tool can also list its `targets`: the arguments that decide where the action lands,
-such as a recipient. A tool with no label counts as risky: it acts, every argument is a
+### Labels
+
+A tool with no label counts as risky: it acts, every argument is a
 target, and its output may come from an outsider. A misspelt label stops Sluice from
 starting, because a label that matches nothing protects nothing.
 
@@ -139,9 +158,9 @@ When a call has to wait, the agent is told so and can tell the user. The user lo
 their own terminal:
 
 ```
-uv run sluice pending          # what is waiting, and why
-uv run sluice approve <id>     # shows the exact call and asks for a yes
-uv run sluice deny <id>
+sluice pending          # what is waiting, and why
+sluice approve <id>     # shows the exact call and asks for a yes
+sluice deny <id>
 ```
 
 An approval covers that exact call, in that session, once, within ten minutes. Changing a
@@ -157,21 +176,26 @@ Every session writes a file to `~/.sluice/audit` with each decision and its reas
 contains a hash of the one before it, so a changed, moved or missing line is noticed:
 
 ```
-uv run sluice verify ~/.sluice/audit/<file>
+sluice verify ~/.sluice/audit/<file>
 ```
 
 The log names the tools and the destinations of allowed calls. It leaves out everything else a
 call carries, because that could be private. Someone who can write to the file could rebuild the
 whole chain, so keep the last hash somewhere else if you need proof.
 
+## Working on it
+
+```
+uv run pytest
+uv run ruff check .
+uv run --script benchmark/run.py --check
+```
+
 | Path | What it is |
 | --- | --- |
-| `src/sluice/engine.py` | The table above |
+| `src/sluice/engine.py` | The decision table |
 | `src/sluice/leaks.py` | Recognises copies of private data |
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
-| `demo/agent.py` | The agent that believes everything it reads |
-| `demo/mail_server.py`, `demo/files_server.py` | Practice tools, connected through [MCP](https://modelcontextprotocol.io) |
-| `demo/world/` | The fake inbox and files |
+| `src/sluice/demo/` | The gullible agent, two practice servers and their fake data |
 | `benchmark/` | The AgentDojo measurement |
-| `tests/` | Checks for the attack and the gateway |
