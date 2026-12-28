@@ -18,31 +18,50 @@ from .approvals import Approvals, Request
 from .audit import AuditError, verify, verify_lines
 from .config import Config, ConfigError, load_config
 from .gateway import open_tools, run
+from .pins import Definitions, differences, load_pins, pin_file, save_pins
 
 if TYPE_CHECKING:
     from .database import Database
 
 
-async def check(config: Config) -> None:
+async def check(config: Config, pins: Definitions | None) -> None:
     """Print how each tool is labelled, so a person can review it."""
-    async with open_tools(config) as tools:
-        schemas = tools.schemas()
+    async with open_tools(config, pins) as tools:
+        schemas, refused = tools.schemas(), tools.refused
     for name in schemas:
         rule = config.rule_for(name)
         labels = [rule.effect, f"{rule.output} output"]
         if rule.private:
             labels.append("private")
         note = "" if name in config.tools else "  <- not labelled, treated as risky"
+        if name in refused:
+            note += f"  <- blocked: {refused[name]}"
         print(f"{name}: {', '.join(labels)}{note}")
 
 
-async def serve(config: Config, database: Database, args: argparse.Namespace) -> None:
+async def pin(config: Config, path: Path) -> int:
+    """Let a person read every new or changed tool, and remember the ones they accept."""
+    async with open_tools(config) as tools:
+        found = tools.definitions()
+    news = list(differences(load_pins(path) or {}, found))
+    for text in news:
+        print(text, end="\n\n")
+    if news and not _agrees("Accept these tools as they are shown?"):
+        return 1
+    save_pins(path, found)
+    print(f"{len(found)} tools are pinned in {path}. Any other tool is blocked.")
+    return 0
+
+
+async def serve(
+    config: Config, pins: Definitions | None, database: Database, args: argparse.Namespace
+) -> None:
     """Protect many agents at once, over HTTP."""
     import uvicorn
 
     from .service import make_app
 
-    async with open_tools(config) as tools:
+    async with open_tools(config, pins) as tools:
         app = make_app(config, tools, database, os.environ["SLUICE_SECRET"], host=args.host)
         await uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port)).serve()
 
@@ -50,13 +69,20 @@ async def serve(config: Config, database: Database, args: argparse.Namespace) ->
 def _use_config(args: argparse.Namespace) -> int:
     try:
         config = load_config(args.config)
+        if args.command == "pin":
+            return asyncio.run(pin(config, pin_file(args.config)))
+        pins = load_pins(pin_file(args.config))
+        if pins is None:
+            print(
+                "The tools are not pinned. Pin them with: sluice pin", args.config, file=sys.stderr
+            )
         if args.command == "run":
-            asyncio.run(run(config, args.state, args.task))
+            asyncio.run(run(config, args.state, args.task, pins))
         elif args.command == "check":
-            asyncio.run(check(config))
+            asyncio.run(check(config, pins))
         else:
             with _database(args.database) as database:
-                asyncio.run(serve(config, database, args))
+                asyncio.run(serve(config, pins, database, args))
     except (OSError, ValidationError, yaml.YAMLError, ConfigError, BaseExceptionGroup) as error:
         problem = _find(error, ConfigError) if isinstance(error, BaseExceptionGroup) else error
         if problem is None:
@@ -142,8 +168,11 @@ def _answer(args: argparse.Namespace) -> int:
             print("No waiting request has that id. It may have expired.", file=sys.stderr)
             return 1
         approve = args.command == "approve"
-        if approve and not _person_agrees(request):
-            return 1
+        if approve:
+            _show(request)  # nobody should approve a call they have not seen
+            if not _agrees("Let this exact call through once?"):
+                print("Left waiting.")
+                return 1
         if not approvals.answer(request.id, approve):
             print("The request expired or was already answered.", file=sys.stderr)
             return 1
@@ -151,16 +180,12 @@ def _answer(args: argparse.Namespace) -> int:
     return 0
 
 
-def _person_agrees(request: Request) -> bool:
-    """Nobody should approve a call they have not seen, and a script should not approve at all."""
+def _agrees(question: str) -> bool:
+    """Only a person may say yes, so a script cannot do it by accident."""
     if not sys.stdin.isatty():
-        print("Approving needs a person at a terminal.", file=sys.stderr)
+        print("This needs a person at a terminal.", file=sys.stderr)
         return False
-    _show(request)
-    if input("Let this exact call through once? [y/N] ").strip().casefold() in {"y", "yes"}:
-        return True
-    print("Left waiting.")
-    return False
+    return input(f"{question} [y/N] ").strip().casefold() in {"y", "yes"}
 
 
 def _verify(args: argparse.Namespace) -> int:
@@ -230,10 +255,11 @@ def _parser() -> argparse.ArgumentParser:
         "destinations named here are trusted (default: $SLUICE_TASK)",
     )
     checker = commands.add_parser("check", help="show how every tool is labelled")
+    pinner = commands.add_parser("pin", help="accept the tools, and block later changes")
     server = commands.add_parser("serve", help="protect many agents at once, over HTTP")
     server.add_argument("--host", default="127.0.0.1")
     server.add_argument("--port", type=int, default=8321)
-    for command in (run, checker, server):
+    for command in (run, checker, pinner, server):
         command.add_argument("config", type=Path)
         command.set_defaults(handle=_serve if command is server else _use_config)
 

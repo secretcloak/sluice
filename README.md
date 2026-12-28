@@ -152,6 +152,43 @@ starting, because a label that matches nothing protects nothing.
 A tool that opens any web address counts as `act`, with the address as its target, because the
 address itself can carry data out.
 
+### Pin the tools
+
+A tool server can change what its tools say about themselves after you started to trust it. The
+agent reads those descriptions, so a changed one can carry orders. Pin the tools to stop that:
+
+```
+sluice pin sluice.yaml            # shows every new or changed tool and asks for a yes
+```
+
+This writes `sluice.lock` beside the configuration. Keep both in version control. From then on
+the agent neither sees nor can call a tool that is new or was changed, until a person has read
+the change and pinned it again.
+
+A pin covers what a tool says, not the program behind it. Name an exact version of the package in
+`args` as well.
+
+### Keep passwords away from the agent
+
+Sluice can hold the passwords and keys that your tool servers need:
+
+```yaml
+servers:
+  database:
+    command: my-database-server
+    env:
+      DB_PASSWORD: ${env:DB_PASSWORD}          # from Sluice's own environment
+  tickets:
+    url: https://tickets.example/mcp           # a server that already runs somewhere else
+    headers:
+      Authorization: Bearer ${file:/run/secrets/tickets}
+```
+
+Each server gets only what you wrote for it, plus basics such as `PATH` and `HOME`. If a key
+turns up in the answer of any tool, as it is or encoded, Sluice withholds the whole answer. This
+does not stop a tool that can read the file or the environment that the key comes from and
+changes it beyond recognition, so do not give the agent such a tool.
+
 ## Approving a call
 
 When a call has to wait, the agent is told so and can tell the user. The user looks at it in
@@ -240,6 +277,7 @@ uv run --script benchmark/run.py --check
 | `src/sluice/engine.py` | The decision table |
 | `src/sluice/leaks.py` | Recognises copies of private data |
 | `src/sluice/approvals.py`, `src/sluice/audit.py` | Waiting calls and the log |
+| `src/sluice/pins.py`, `src/sluice/keys.py` | Accepted tools, and the keys of their servers |
 | `src/sluice/gateway.py` | The MCP server that sits in the middle |
 | `src/sluice/service.py`, `src/sluice/database.py` | The shared service and its PostgreSQL storage |
 | `src/sluice/people.py`, `src/sluice/dashboard/` | The dashboard. It has no build step |

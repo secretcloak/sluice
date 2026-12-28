@@ -882,6 +882,7 @@ name = "sluice-gateway"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "httpx2" },
     { name = "mcp" },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -904,6 +905,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx2", specifier = ">=2" },
     { name = "mcp", specifier = ">=2.4,<3" },
     { name = "psycopg", extras = ["binary", "pool"], marker = "extra == 'server'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.10" },

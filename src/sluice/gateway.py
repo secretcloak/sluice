@@ -10,16 +10,20 @@ from contextlib import AsyncExitStack, asynccontextmanager, closing
 from pathlib import Path
 from typing import Any, Protocol
 
+import httpx2
 import mcp_types as types
 from mcp import Client, StdioServerParameters
+from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from . import __version__
 from .approvals import Approvals, Request
 from .audit import AuditLog
-from .config import Config, ConfigError
+from .config import Config, ConfigError, RemoteServer, ServerSpec
 from .engine import Decision, Session, Verdict
+from .keys import Keys
+from .pins import Definitions, refused
 from .text import leaves
 
 SEPARATOR = "__"
@@ -45,8 +49,11 @@ def _visible_text(result: types.CallToolResult) -> str:
 class Tools:
     """The tools of every upstream server, renamed to `<server>__<tool>`."""
 
-    def __init__(self) -> None:
+    def __init__(self, keys: Keys | None = None) -> None:
         self._tools: dict[str, tuple[Client, types.Tool]] = {}
+        self._keys = keys or Keys()
+        # Tools that the agent may not see or call, and why.
+        self.refused: dict[str, str] = {}
 
     def __contains__(self, name: str) -> bool:
         return name in self._tools
@@ -68,9 +75,20 @@ class Tools:
     async def call(self, name: str, arguments: dict[str, Any]) -> types.CallToolResult:
         client, tool = self._tools[name]
         try:
-            return await client.call_tool(tool.name, arguments)
+            result = await client.call_tool(tool.name, arguments)
         except Exception as error:  # one failing server must not end the whole session
-            return error_result(f"The tool server failed: {error}")
+            result = error_result(f"The tool server failed: {error}")
+        everything = "\n".join(leaves(result.model_dump(mode="json")))
+        if await asyncio.to_thread(self._keys.shown_in, everything):
+            return error_result("The answer contained a password or key, so Sluice withheld it.")
+        return result
+
+    def definitions(self) -> Definitions:
+        """Everything each server says about its tools, by the name the agent sees."""
+        return {
+            name: tool.model_dump(mode="json", by_alias=True, exclude_none=True, exclude={"name"})
+            for name, (_, tool) in sorted(self._tools.items())
+        }
 
     def schemas(self) -> dict[str, dict[str, Any]]:
         """The input schema of every tool, by the name the agent sees."""
@@ -80,6 +98,7 @@ class Tools:
         return [
             tool.model_copy(update={"name": exposed})
             for exposed, (_, tool) in sorted(self._tools.items())
+            if exposed not in self.refused
         ]
 
 
@@ -130,6 +149,9 @@ class Gateway:
 
     def _review(self, name: str, arguments: dict[str, Any]) -> str | None:
         """Decide and log. Returns what to tell the agent if the call may not go ahead."""
+        if reason := self._tools.refused.get(name):
+            self._log.write("blocked", tool=name, reason=reason)
+            return f"Sluice blocked this tool: {reason}. Tell the user about it."
         decision: Decision = self._session.decide(name, arguments)
         entry: dict[str, Any] = {"tool": name, "reason": decision.reason}
         if decision.arguments:
@@ -175,31 +197,62 @@ def mcp_server(tools: Tools, call: Call) -> Server[Any]:
     return Server("sluice", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)
 
 
+async def _connect(spec: ServerSpec, keys: Keys, stack: AsyncExitStack) -> Client:
+    if isinstance(spec, RemoteServer):
+        headers = {name: keys.fill(value) for name, value in spec.headers.items()}
+        # Tools can take long to answer.
+        http = httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30, read=300))
+        await stack.enter_async_context(http)
+        client = Client(streamable_http_client(spec.url, http_client=http))
+    else:
+        client = Client(
+            StdioServerParameters(
+                command=spec.command,
+                args=[keys.fill(arg) for arg in spec.args],
+                env={name: keys.fill(value) for name, value in spec.env.items()},
+                cwd=spec.cwd,
+            )
+        )
+    return await stack.enter_async_context(client)
+
+
 @asynccontextmanager
-async def open_tools(config: Config) -> AsyncIterator[Tools]:
-    """Start every upstream server and check that the labels fit the real tools."""
-    tools = Tools()
+async def open_tools(config: Config, pins: Definitions | None = None) -> AsyncIterator[Tools]:
+    """Connect to every tool server and check that the labels fit the real tools.
+
+    With `pins`, tools that differ from them are refused.
+    """
+    keys = Keys()
+    tools = Tools(keys)
     async with AsyncExitStack() as stack:
         for name, spec in config.servers.items():
-            client = Client(StdioServerParameters(**spec.model_dump()))
             try:
-                await stack.enter_async_context(client)
+                client = await _connect(spec, keys, stack)
+            except ConfigError:
+                raise
             except Exception as error:
-                command = " ".join([spec.command, *spec.args])
-                raise ConfigError(f"server {name!r} did not start: {command}") from error
+                remote = isinstance(spec, RemoteServer)
+                address = spec.url if remote else " ".join([spec.command, *spec.args])
+                raise ConfigError(f"server {name!r} did not start: {address}") from error
             await tools.add_server(name, client)
         config.check_against(tools.schemas())
+        definitions = tools.definitions()
+        for name, definition in definitions.items():
+            if keys.shown_in("\n".join(leaves(definition))):
+                raise ConfigError(f"the server of {name!r} shows a password or key to the agent")
+        if pins is not None:
+            tools.refused = refused(pins, definitions)
         yield tools
 
 
-async def run(config: Config, state: Path, task: str) -> None:
+async def run(config: Config, state: Path, task: str, pins: Definitions | None = None) -> None:
     """Serve one agent over stdin and stdout until it disconnects.
 
     `state` is the folder for waiting approvals and the audit log.
     """
     started = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     log_file = state / "audit" / f"{started}-{uuid.uuid4().hex[:8]}.jsonl"
-    async with open_tools(config) as tools:
+    async with open_tools(config, pins) as tools:
         with closing(AuditLog(log_file)) as log:
             key = uuid.uuid4().hex
             gateway = Gateway(tools, Session(config, task), Approvals(state), log, key)

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
+
+_THIS_MACHINE = ("localhost", "127.0.0.1", "::1")
 
 
 class ConfigError(Exception):
@@ -19,13 +22,41 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class ServerSpec(Strict):
-    """How to start one tool server."""
+class LocalServer(Strict):
+    """A tool server that Sluice starts itself."""
 
     command: str
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
     cwd: Path | None = None
+
+
+class RemoteServer(Strict):
+    """A tool server that already runs somewhere else."""
+
+    url: str
+    headers: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _keep_keys_off_open_networks(self) -> RemoteServer:
+        url = urlsplit(self.url)
+        if url.scheme not in ("http", "https") or not url.hostname:
+            raise ValueError("url must start with https:// or http://")
+        if self.headers and url.scheme == "http" and url.hostname not in _THIS_MACHINE:
+            raise ValueError("headers can carry a key, so this url has to start with https://")
+        return self
+
+
+def _kind(server: Any) -> str:
+    """Decides which of the two a server is, so that an error is only about that one."""
+    remote = "url" in server if isinstance(server, dict) else isinstance(server, RemoteServer)
+    return "remote" if remote else "local"
+
+
+ServerSpec = Annotated[
+    Annotated[LocalServer, Tag("local")] | Annotated[RemoteServer, Tag("remote")],
+    Discriminator(_kind),
+]
 
 
 class Effect(StrEnum):
