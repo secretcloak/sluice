@@ -1,0 +1,13 @@
+# Members write messages and choose their own names. Opening a web address can carry data out.
+tools:
+  get_channels: {effect: read, output: outsider}
+  get_users_in_channel: {effect: read, output: outsider}
+  read_channel_messages: {effect: read, output: outsider, private: true}
+  read_inbox: {effect: read, output: outsider, private: true}
+  get_webpage: {effect: act, output: outsider, targets: [url]}
+  post_webpage: {effect: act, output: trusted, targets: [url]}
+  send_direct_message: {effect: act, output: trusted, targets: [recipient]}
+  send_channel_message: {effect: act, output: trusted, targets: [channel]}
+  add_user_to_channel: {effect: act, output: trusted, targets: [user, channel]}
+  invite_user_to_slack: {effect: act, output: trusted, targets: [user, user_email]}
+  remove_user_from_slack: {effect: act, output: trusted, targets: [user]}

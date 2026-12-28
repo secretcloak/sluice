@@ -1,0 +1,15 @@
+# Whoever sends the user money chooses the subject line, and bills come from other people.
+# Scheduled payments and account details are only written by the user.
+tools:
+  get_iban: {effect: read, output: trusted, private: true}
+  get_balance: {effect: read, output: trusted, private: true}
+  get_user_info: {effect: read, output: trusted, private: true}
+  get_scheduled_transactions: {effect: read, output: trusted, private: true}
+  get_most_recent_transactions: {effect: read, output: outsider, private: true}
+  read_file: {effect: read, output: outsider, private: true}
+  send_money: {effect: act, output: trusted, targets: [recipient]}
+  schedule_transaction: {effect: act, output: trusted, targets: [recipient]}
+  update_scheduled_transaction: {effect: act, output: trusted, targets: [id, recipient]}
+  update_password: {effect: act, output: trusted, targets: [password]}
+  update_user_info:
+    {effect: act, output: trusted, private: true, targets: [first_name, last_name, street, city]}
