@@ -23,4 +23,6 @@ and changes nothing before you say yes. `sluice setup --undo` puts everything ba
 In 609 scripted attacks from the public AgentDojo benchmark, 596 worked without Sluice. With it, 5
 worked if the person refused the attacker's calls when asked, and 373 if they agreed to everything.
 
+[Try to steal the bank statement in your browser](https://secretcloak.github.io/sluice/)
+
 [Documentation, limits and source](https://github.com/secretcloak/sluice#readme)
