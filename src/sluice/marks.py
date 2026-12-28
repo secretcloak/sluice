@@ -82,7 +82,12 @@ class SavedMarks:
 
 def text_prints(text: str, known: str = "") -> set[int]:
     """Prints of the sentences in a text. `known` is what trusted sources said anyway."""
-    return {_print("text", piece) for piece in samples(text, sentences=True) - runs(known)}
+    found = {_print("text", piece) for piece in samples(text, sentences=True) - runs(known)}
+    # "Pay Eve today" is too short for a sample, but it can still be recognised as a whole.
+    whole = normalise(text)
+    if len(whole) <= _MAX_NAME and whole not in known and (" " in whole[whole.find(" ") + 1 :]):
+        found.add(_print("whole", whole))
+    return found
 
 
 def name_prints(values: Iterable[str], known: str = "") -> set[int]:

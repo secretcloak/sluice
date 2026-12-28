@@ -67,19 +67,35 @@ class Session:
     _said: list[str] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
+        self._task = ""
+        if self.marks.known(text_prints(self.task)):
+            # These are not the user's words. An agent that had read outsider text wrote them.
+            text, self.task = self.task, ""
+            self._keep("task", text, Output.OUTSIDER)
         self._task = normalise(self.task)
 
     def record(self, tool: str, arguments: dict[str, Any], text: str) -> str:
         """Remember what a tool returned. Call this before the model sees the result."""
         if self._read_outsider_text():
             self._said.append(normalise("\n".join(leaves(arguments))))
-        ref = f"{tool}#{len(self._results) + 1}"
         rule = self.config.rule_for(tool)
-        output = rule.output
+        return self._keep(tool, text, rule.output, rule.private)
+
+    def hear(self, text: str, clean: bool) -> str:
+        """Remember a message from another agent. Call this before the model sees it."""
+        return self._keep("message", text, Output.TRUSTED if clean else Output.OUTSIDER)
+
+    def tell(self, text: str) -> bool:
+        """Mark a message to another agent. Returns whether it is free of outsider influence."""
+        self._mark([text])
+        return not self.forgotten and not self._read_outsider_text()
+
+    def _keep(self, source: str, text: str, output: Output, private: bool = False) -> str:
+        ref = f"{source}#{len(self._results) + 1}"
         if output is Output.TRUSTED and self.marks.known(text_prints(text)):
             output = Output.OUTSIDER  # a session saved it here after reading an outsider's text
         self._results.append(_Result(ref, normalise(text), output, len(self._said)))
-        if rule.private:
+        if private:
             self._private[ref] = PrivateText(text, known=self.task)
         else:
             prints = private_prints(text)
@@ -91,7 +107,9 @@ class Session:
         """Remember what this call may save. Call this before the call is made."""
         if self.config.rule_for(tool).effect is Effect.READ:
             return
-        values = [value for argument in arguments.values() for value in leaves(argument)]
+        self._mark([value for argument in arguments.values() for value in leaves(argument)])
+
+    def _mark(self, values: list[str]) -> None:
         copied = private_prints("\n".join(values))
         if not self.forgotten:
             private = [p.shared(set(copied.values())) for p in self._private.values()]

@@ -8,20 +8,21 @@ hijacked agent cannot open a clean session or change what the user asked for.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 import jwt
 import mcp_types as types
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.routing import Route
+from starlette.routing import Route, request_response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .config import Config
@@ -32,8 +33,16 @@ from .people import dashboard_routes
 
 MIN_SECRET = 32
 _AUDIENCE = "sluice"
+_MESSAGE_AUDIENCE = "sluice-message"
 _ALGORITHM = "HS256"
-_MAX_TASK = 100_000
+_MAX_TEXT = 100_000
+
+
+Answer = TypeVar("Answer")
+
+
+class SessionOver(Exception):
+    """The session has ended or expired."""
 
 
 @dataclass
@@ -62,8 +71,7 @@ class Sessions:
         )
         expires = int(time.time() + self._lifetime)
         self._remember(stored, expires, forgotten=False)
-        claims = {"sid": stored.id, "exp": expires, "aud": _AUDIENCE}
-        token = jwt.encode(claims, self._secret, algorithm=_ALGORITHM)
+        token = self._sign({"sid": stored.id, "exp": expires, "aud": _AUDIENCE})
         return {"session": stored.id, "token": token, "expires": expires}
 
     async def end(self, key: str, agent: str) -> bool:
@@ -73,29 +81,60 @@ class Sessions:
         return ended
 
     def read_token(self, token: str) -> dict[str, Any] | None:
+        return self._read(token, _AUDIENCE, ["sid", "exp", "aud"])
+
+    async def call(
+        self, claims: dict[str, Any], name: str, arguments: dict[str, Any]
+    ) -> types.CallToolResult:
+        try:
+            return await self._through(claims, lambda gateway: gateway.call(name, arguments))
+        except SessionOver:
+            return error_result("This session is over. The app has to start a new one.")
+
+    async def tell(self, claims: dict[str, Any], text: str) -> str:
+        """Returns a signed label that says whether an outsider could have shaped this text."""
+        clean = await self._through(claims, lambda gateway: gateway.tell(text))
+        label = {"text": _digest(text), "clean": clean, "sid": claims["sid"]}
+        expires = int(time.time() + self._lifetime)
+        return self._sign({**label, "exp": expires, "aud": _MESSAGE_AUDIENCE})
+
+    async def hear(self, claims: dict[str, Any], text: str, label: str) -> bool:
+        """Text without a label of its own counts as written by an outsider."""
+        found = self._read(label, _MESSAGE_AUDIENCE, ["text", "clean", "sid", "exp", "aud"])
+        known = found is not None and found["text"] == _digest(text)
+        clean = known and found["clean"] is True
+        sender = found["sid"] if known else "unknown"
+        await self._through(claims, lambda gateway: gateway.hear(text, clean, sender))
+        return clean
+
+    def _sign(self, claims: dict[str, Any]) -> str:
+        return jwt.encode(claims, self._secret, algorithm=_ALGORITHM)
+
+    def _read(self, token: str, audience: str, required: list[str]) -> dict[str, Any] | None:
         try:
             return jwt.decode(
                 token,
                 self._secret,
                 algorithms=[_ALGORITHM],
-                audience=_AUDIENCE,
-                options={"require": ["sid", "exp", "aud"]},
+                audience=audience,
+                options={"require": required},
             )
         except jwt.InvalidTokenError:
             return None
 
-    async def call(
-        self, claims: dict[str, Any], name: str, arguments: dict[str, Any]
-    ) -> types.CallToolResult:
+    async def _through(
+        self, claims: dict[str, Any], use: Callable[[Gateway], Awaitable[Answer]]
+    ) -> Answer:
+        """Let the gateway of this session do something."""
         for _ in range(3):
             gateway = await self._find(claims)
             if gateway is None:
                 break
             try:
-                return await gateway.call(name, arguments)
+                return await use(gateway)
             except SessionMoved:  # nothing was called yet
                 self._live.pop(claims["sid"], None)
-        return error_result("This session is over. The app has to start a new one.")
+        raise SessionOver
 
     async def _find(self, claims: dict[str, Any]) -> Gateway | None:
         key = claims["sid"]
@@ -118,6 +157,10 @@ class Sessions:
         self._live[stored.id] = _Live(gateway, expires)
 
 
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
 def _bearer(request: Request) -> str:
     scheme, _, value = request.headers.get("authorization", "").partition(" ")
     return value.strip() if scheme.casefold() == "bearer" else ""
@@ -126,6 +169,23 @@ def _bearer(request: Request) -> str:
 def _refuse(status: int, message: str) -> JSONResponse:
     headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
     return JSONResponse({"error": message}, status, headers)
+
+
+class _BadRequest(Exception):
+    pass
+
+
+async def _texts(request: Request, *names: str) -> list[str]:
+    """These fields of a JSON body. A missing one is empty."""
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except ValueError as error:
+        raise _BadRequest("the body must be JSON") from error
+    found = [body.get(name, "") if isinstance(body, dict) else None for name in names]
+    for name, text in zip(names, found, strict=True):
+        if not isinstance(text, str) or len(text) > _MAX_TEXT or "\0" in text:
+            raise _BadRequest(f"{name} must be text of at most {_MAX_TEXT} characters")
+    return found
 
 
 class _NeedsSession:
@@ -160,13 +220,7 @@ def make_app(
         agent = await agent_of(request)
         if agent is None:
             return _refuse(401, "a valid agent key is needed")
-        try:
-            body = json.loads(await request.body() or b"{}")
-        except ValueError:
-            return _refuse(400, "the body must be JSON")
-        task = body.get("task", "") if isinstance(body, dict) else None
-        if not isinstance(task, str) or len(task) > _MAX_TASK or "\0" in task:
-            return _refuse(400, f"task must be text of at most {_MAX_TASK} characters")
+        (task,) = await _texts(request, "task")
         return JSONResponse(await sessions.start(agent, task), 201)
 
     async def end(request: Request) -> Response:
@@ -176,6 +230,15 @@ def make_app(
         if not await sessions.end(request.path_params["session"], agent):
             return _refuse(404, "this agent has no such session")
         return Response(status_code=204)
+
+    async def told(request: Request) -> Response:
+        (text,) = await _texts(request, "text")
+        return JSONResponse({"label": await sessions.tell(request.scope["sluice.claims"], text)})
+
+    async def heard(request: Request) -> Response:
+        text, label = await _texts(request, "text", "label")
+        clean = await sessions.hear(request.scope["sluice.claims"], text, label)
+        return JSONResponse({"clean": clean})
 
     async def health(_request: Request) -> Response:
         try:
@@ -202,7 +265,21 @@ def make_app(
             Route("/v1/sessions/{session}", end, methods=["DELETE"]),
             Route("/healthz", health),
             *dashboard_routes(database, secret),
+            Route(
+                "/v1/messages/told",
+                _NeedsSession(request_response(told), sessions),
+                methods=["POST"],
+            ),
+            Route(
+                "/v1/messages/heard",
+                _NeedsSession(request_response(heard), sessions),
+                methods=["POST"],
+            ),
             Route("/mcp", _NeedsSession(mcp_app, sessions)),
         ],
+        exception_handlers={
+            _BadRequest: lambda _request, error: _refuse(400, str(error)),
+            SessionOver: lambda _request, _error: _refuse(401, "the session is over"),
+        },
         lifespan=lifespan,
     )
