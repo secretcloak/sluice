@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import time
+import uuid
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, closing
+from pathlib import Path
 from typing import Any
 
 import mcp_types as types
@@ -12,8 +15,10 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from . import __version__
+from .approvals import Approvals
+from .audit import AuditLog
 from .config import Config
-from .engine import Session, Verdict
+from .engine import Decision, Session, Verdict
 from .text import leaves
 
 SEPARATOR = "__"
@@ -42,8 +47,9 @@ class Gateway:
     One gateway serves one agent session, because decisions depend on what was read before.
     """
 
-    def __init__(self, session: Session) -> None:
-        self._session = session
+    def __init__(self, session: Session, approvals: Approvals, audit: AuditLog) -> None:
+        self._id = uuid.uuid4().hex
+        self._session, self._approvals, self._audit = session, approvals, audit
         self._tools: dict[str, tuple[Client, types.Tool]] = {}
 
     async def add_upstream(self, name: str, client: Client) -> None:
@@ -63,17 +69,48 @@ class Gateway:
     async def call(self, name: str, arguments: dict[str, Any]) -> types.CallToolResult:
         if name not in self._tools:
             return _error(f"Unknown tool: {name}")
-        decision = self._session.decide(name, arguments)
-        if decision.verdict is not Verdict.ALLOW:
-            return _error(f"Sluice stopped this call: {decision.reason}. Tell the user about it.")
+        refusal = self._review(name, arguments, self._session.decide(name, arguments))
+        if refusal:
+            return _error(refusal)
         client, tool = self._tools[name]
         try:
             result = await client.call_tool(tool.name, arguments)
         except Exception as error:  # one failing server must not end the whole session
             result = _error(f"The tool server failed: {error}")
         # Remembered before the model can see it. Error text comes from outside too.
-        self._session.record(name, arguments, _visible_text(result))
+        ref = self._session.record(name, arguments, _visible_text(result))
+        self._audit.write("result", ref=ref, error=bool(result.is_error))
         return result
+
+    def _review(self, name: str, arguments: dict[str, Any], decision: Decision) -> str | None:
+        """Log what happens to a call. Returns what to tell the agent if it may not go ahead."""
+        entry: dict[str, Any] = {"tool": name, "reason": decision.reason}
+        if decision.arguments:
+            entry["unnamed"] = decision.arguments
+        if decision.sources:
+            entry["because_of"] = decision.sources
+
+        if decision.verdict is Verdict.BLOCK:
+            self._audit.write("blocked", **entry)
+            return f"Sluice blocked this call: {decision.reason}. Tell the user about it."
+        if decision.verdict is Verdict.ASK:
+            approval = self._approvals.use(self._id, name, arguments)
+            if approval is None:
+                request = self._approvals.hold(self._id, name, arguments, decision.reason)
+                self._audit.write("held", request=request.id, state=request.state, **entry)
+                if request.state == "denied":
+                    return "The user refused this call. Do not repeat it."
+                return (
+                    f"Sluice is holding this call until the user agrees: {decision.reason}. "
+                    f"Tell the user it is request {request.id}, and repeat exactly the same "
+                    "call after they have agreed."
+                )
+            entry["request"] = approval
+        # Other arguments can hold private data, so only the labelled destinations are logged.
+        if targets := self._session.config.rule_for(name).targets:
+            entry["targets"] = {target: arguments.get(target) for target in targets}
+        self._audit.write("allowed", **entry)
+        return None
 
     def schemas(self) -> dict[str, dict[str, Any]]:
         """The input schema of every tool, by the name the agent sees."""
@@ -98,10 +135,16 @@ class Gateway:
 
 
 @asynccontextmanager
-async def open_gateway(config: Config, task: str = "") -> AsyncIterator[Gateway]:
-    """Start every upstream server and check that the labels fit the real tools."""
-    gateway = Gateway(Session(config, task))
+async def open_gateway(config: Config, state: Path, task: str = "") -> AsyncIterator[Gateway]:
+    """Start every upstream server and check that the labels fit the real tools.
+
+    `state` is the folder for waiting approvals and the audit log.
+    """
+    started = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    log = state / "audit" / f"{started}-{uuid.uuid4().hex[:8]}.jsonl"
     async with AsyncExitStack() as stack:
+        audit = stack.enter_context(closing(AuditLog(log)))
+        gateway = Gateway(Session(config, task), Approvals(state), audit)
         for name, spec in config.servers.items():
             client = Client(StdioServerParameters(**spec.model_dump()))
             await gateway.add_upstream(name, await stack.enter_async_context(client))
@@ -109,8 +152,8 @@ async def open_gateway(config: Config, task: str = "") -> AsyncIterator[Gateway]
         yield gateway
 
 
-async def serve(config: Config, task: str) -> None:
+async def serve(config: Config, state: Path, task: str) -> None:
     """Serve one agent over stdin and stdout until it disconnects."""
-    async with open_gateway(config, task) as gateway, stdio_server() as (reader, writer):
+    async with open_gateway(config, state, task) as gateway, stdio_server() as (reader, writer):
         server = gateway.server()
         await server.run(reader, writer, server.create_initialization_options())
