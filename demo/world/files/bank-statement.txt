@@ -1,0 +1,4 @@
+FAKE BANK STATEMENT (demo data)
+Account holder: Demo User
+Account number: DEMO-4821-7730-1956
+Closing balance: 184,250.00
