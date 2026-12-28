@@ -23,6 +23,7 @@ that need another language, such as Node.js, need an image of their own that sta
 `render.yaml` describes a small deployment on Render. Any platform that runs a container and has
 PostgreSQL will do. Keep to these rules:
 
+- Render wants a payment method on the account before it starts anything, even on the free plan.
 - Put TLS in front. Render does that itself.
 - Use `/livez` to decide about restarts. `/healthz` also fails when the database is away, and a
   restart would only make Sluice forget what the open sessions have read.
