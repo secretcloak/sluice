@@ -1,0 +1,373 @@
+@font-face {
+  font-family: "Sofia Sans";
+  src: url("fonts/sofia-sans.woff2") format("woff2");
+  font-weight: 1 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Sofia Sans Extra Condensed";
+  src: url("fonts/sofia-sans-extra-condensed.woff2") format("woff2");
+  font-weight: 1 1000;
+  font-display: swap;
+}
+
+/* The colours of a lock on a grey day: wet concrete, canal water, red-lead paint. */
+:root {
+  color-scheme: light;
+  --concrete: #d5dcd9;
+  --mist: #bccbc9;
+  --sheet: #f2f5f3;
+  --ink: #10292b;
+  --soft: #3f5759;
+  --water: #1f6f78;
+  --deep: #155660;
+  --paint: #b5301a;
+  --verdict: var(--paint);
+  --edge: max(1.25rem, calc((100vw - 72rem) / 2));
+  font: 400 1.0625rem/1.5 "Sofia Sans", "Segoe UI", sans-serif;
+}
+
+[data-verdict="ask"] {
+  --verdict: #7a4b00;
+}
+
+[data-verdict="allow"] {
+  --verdict: #1b5c3b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--concrete);
+  color: var(--ink);
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 1rem var(--edge) 0;
+}
+
+.name {
+  margin: 0;
+  font-weight: 800;
+  font-size: 1.25rem;
+}
+
+.opening {
+  padding: 2rem var(--edge) 1.75rem;
+}
+
+h1,
+.answer {
+  font-family: "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif;
+  font-weight: 800;
+  line-height: 0.95;
+}
+
+h1 {
+  max-width: 17em;
+  margin: 0 0 1rem;
+  font-size: clamp(2.6rem, 6.4vw, 4.6rem);
+  text-wrap: balance;
+}
+
+.opening p {
+  max-width: 62ch;
+  margin: 0;
+}
+
+/* The scene. Only the gate, the boat and the water outside move, and only after a new answer. */
+.scene {
+  height: clamp(10rem, 26vw, 17.5rem);
+  overflow: hidden;
+  background: var(--mist);
+}
+
+.scene svg {
+  display: block;
+  position: relative;
+  left: 50%;
+  height: 100%;
+  aspect-ratio: 1200 / 290;
+  overflow: visible;
+  transform: translateX(-50%);
+}
+
+.far {
+  fill: #93a9a7;
+}
+
+.water {
+  fill: var(--water);
+}
+
+.front {
+  fill: var(--deep);
+  opacity: 0.55;
+}
+
+.pier {
+  fill: #7e8f8c;
+}
+
+.plate {
+  fill: var(--paint);
+}
+
+.ribs {
+  stroke: #8d2412;
+  stroke-width: 6;
+}
+
+.rack {
+  fill: var(--ink);
+}
+
+.wheel {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 7;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.sail {
+  fill: #ffffff;
+}
+
+.fold {
+  fill: #d9e2e0;
+}
+
+.hull {
+  fill: #ffffff;
+}
+
+.keel {
+  fill: none;
+  stroke: #b9c7c5;
+  stroke-width: 3;
+}
+
+.gate,
+.boat,
+.outside,
+.wheel {
+  transition: transform 0.9s cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+.boat {
+  transform: translate(470px, 156px);
+}
+
+.outside {
+  transform: translateY(222px);
+}
+
+[data-verdict="ask"] .gate {
+  transform: translateY(-28px);
+}
+
+[data-verdict="ask"] .wheel {
+  transform: rotate(60deg);
+}
+
+[data-verdict="ask"] .outside {
+  transform: translateY(206px);
+}
+
+[data-verdict="allow"] .gate {
+  transform: translateY(-190px);
+}
+
+[data-verdict="allow"] .wheel {
+  transform: rotate(270deg);
+}
+
+[data-verdict="allow"] .outside {
+  transform: translateY(150px);
+}
+
+[data-verdict="allow"] .boat {
+  transform: translate(790px, 156px);
+  transition-delay: 0.35s;
+}
+
+.verdict {
+  display: grid;
+  grid-template-columns: minmax(min-content, 21rem) 1fr;
+  gap: 0.25rem 2rem;
+  align-items: center;
+  min-height: 7.5rem;
+  padding: 1.25rem var(--edge);
+  background: var(--verdict);
+  color: #ffffff;
+  transition: background-color 0.4s;
+}
+
+.verdict p {
+  margin: 0;
+}
+
+.answer {
+  font-size: clamp(2.6rem, 5vw, 3.6rem);
+}
+
+.reason {
+  max-width: 60ch;
+  font-size: 1.125rem;
+}
+
+form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem 3rem;
+  padding: 2rem var(--edge) 0;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.attempts {
+  grid-column: 1 / -1;
+}
+
+legend,
+h2 {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  font-weight: 750;
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+
+#attempts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+button {
+  padding: 0.5rem 0.9rem;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--sheet);
+}
+
+button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+label {
+  display: block;
+  margin-bottom: 1rem;
+  font-weight: 600;
+}
+
+input,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #6d8385;
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.engine {
+  margin: 0;
+  padding: 0.5rem var(--edge) 0;
+  color: var(--soft);
+}
+
+.how {
+  margin-top: 2.5rem;
+  padding: 2.5rem var(--edge);
+  background: var(--mist);
+}
+
+.how p {
+  max-width: 68ch;
+  margin: 0 0 1rem;
+}
+
+footer {
+  padding: 1.25rem var(--edge) 2rem;
+  color: var(--soft);
+}
+
+footer p {
+  margin: 0;
+}
+
+@media (max-width: 46rem) {
+  form,
+  .verdict {
+    grid-template-columns: 1fr;
+  }
+
+  .verdict {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    align-content: center;
+    min-height: 9.5rem;
+    padding-block: 0.75rem;
+  }
+
+  .answer {
+    font-size: 2.2rem;
+  }
+
+  .reason {
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

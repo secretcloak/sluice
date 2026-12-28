@@ -1,0 +1,49 @@
+# Builds the demo page, tries it in a real browser, and publishes it with GitHub Pages.
+# Publishing waits until Pages is switched on: Settings, Pages, Source: GitHub Actions.
+name: Demo page
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python site/build.py
+      - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: |
+          python -m http.server 8000 --bind 127.0.0.1 -d dist/site &
+          node site/check.mjs http://127.0.0.1:8000/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/site
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency: pages
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

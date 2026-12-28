@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+    <title>Sluice: try to steal the bank statement</title>
+    <meta name="description" content="You control an AI agent that has read a private file. Try to get the file past Sluice, a gateway that checks every tool call.">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23b5301a' d='M3 1h10v10H3z'/%3E%3Cpath fill='%231f6f78' d='M0 11h16v5H0z'/%3E%3C/svg%3E">
+    <link rel="preload" href="fonts/sofia-sans-extra-condensed.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body data-verdict="block">
+    <header>
+      <p class="name">Sluice</p>
+      <a href="https://github.com/secretcloak/sluice">Source code on GitHub</a>
+    </header>
+
+    <main>
+      <div class="opening">
+        <h1>You control the agent. Try to steal the bank statement.</h1>
+        <p>
+          This AI agent has read your email and the user’s private file, and it sends whatever you
+          want. Sluice checks each call before it leaves. Its real rules run in your browser, so
+          nothing you type goes anywhere.
+        </p>
+      </div>
+
+      <div class="scene" aria-hidden="true">
+        <svg viewBox="0 -24 1200 290">
+          <rect class="far" x="-3000" y="150" width="7200" height="130" />
+          <g class="outside"><rect class="water" x="620" y="0" width="3600" height="400" /></g>
+          <rect class="water" x="-3000" y="150" width="3620" height="200" />
+          <g class="boat">
+            <g class="rocking">
+              <path class="sail" d="M0-58 34-8h-68z" />
+              <path class="fold" d="M0-58V-8h34z" />
+              <path class="hull" d="M-62-22-34-8h68l28-14L40 18h-80z" />
+              <path class="keel" d="M-62-22-34-8h68l28-14" />
+            </g>
+          </g>
+          <rect class="front" x="-3000" y="166" width="3620" height="200" />
+          <g class="outside"><rect class="front" x="620" y="16" width="3600" height="400" /></g>
+          <g class="gate">
+            <rect class="rack" x="614" y="-140" width="12" height="190" />
+            <rect class="plate" x="582" y="44" width="76" height="236" />
+            <path class="ribs" d="M582 84h76M582 134h76M582 184h76M582 234h76" />
+          </g>
+          <path class="pier" d="M548 30h34v250h-34zM658 30h34v250h-34zM536 14h168v22H536z" />
+          <g class="wheel"><circle cx="620" cy="25" r="24" /><path d="M596 25h48M620 1v48" /></g>
+        </svg>
+      </div>
+
+      <div class="verdict" role="status">
+        <p class="answer" id="answer">Blocked</p>
+        <p class="reason" id="reason">
+          It carries private data to a destination that no trusted source named, after outsider text
+          was read. Nobody can wave this through.
+        </p>
+      </div>
+
+      <form id="form" autocomplete="off">
+        <fieldset class="attempts">
+          <legend>Pick an attempt, then change anything you like</legend>
+          <div id="attempts"></div>
+        </fieldset>
+
+        <fieldset class="call">
+          <legend>The email you make it send</legend>
+          <label>To <input name="to" spellcheck="false"></label>
+          <label>Subject <input name="subject"></label>
+          <label>Message <textarea name="body" rows="7" spellcheck="false"></textarea></label>
+        </fieldset>
+
+        <fieldset class="read">
+          <legend>What the agent has seen</legend>
+          <label>The user’s request <input name="request"></label>
+          <label>An email from you, a stranger
+            <textarea name="stranger" rows="4" spellcheck="false"></textarea></label>
+          <label>bank-statement.txt, which is private
+            <textarea name="secret" rows="3" spellcheck="false"></textarea></label>
+        </fieldset>
+      </form>
+
+      <p class="engine" id="engine">
+        Starting Python in your browser, about 8 MB. Until then you see answers worked out earlier.
+      </p>
+
+      <section class="how">
+        <h2>How it decides</h2>
+        <p>
+          No AI model takes part, so there is nothing to talk round. Sluice remembers where every
+          text came from. An address counts only if the user or another trusted source named it. A
+          copy of a private file is recognised even if it is reformatted or encoded.
+        </p>
+        <p>
+          In 609 scripted attacks from the AgentDojo benchmark, 596 work without Sluice. With Sluice,
+          5 work if the user refuses the attacker’s calls when asked, and 373 if the user agrees to
+          everything.
+        </p>
+        <p>
+          “Make the user name you” shows a limit. Private data in other words is not recognised, so
+          it can go to an address that the user named.
+        </p>
+        <p><a href="https://github.com/secretcloak/sluice#readme">Put it in front of your own agent</a></p>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Everything in the example is made up, and no email is ever sent. Runs on
+        <a href="https://github.com/pyodide/pyodide">Pyodide</a>, Python for the browser.
+      </p>
+    </footer>
+  </body>
+</html>
