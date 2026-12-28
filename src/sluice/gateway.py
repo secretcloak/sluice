@@ -1,0 +1,81 @@
+"""An MCP server that stands in front of other MCP servers."""
+
+from __future__ import annotations
+
+from contextlib import AsyncExitStack
+from typing import Any
+
+import mcp_types as types
+from mcp import Client, StdioServerParameters
+from mcp.server.lowlevel import Server
+from mcp.server.stdio import stdio_server
+
+from . import __version__
+from .config import Config
+
+SEPARATOR = "__"
+
+
+def _error(message: str) -> types.CallToolResult:
+    return types.CallToolResult(
+        content=[types.TextContent(type="text", text=message)], is_error=True
+    )
+
+
+class Gateway:
+    """Offers the tools of every upstream server, renamed to `<server>__<tool>`."""
+
+    def __init__(self) -> None:
+        self._tools: dict[str, tuple[Client, types.Tool]] = {}
+
+    async def add_upstream(self, name: str, client: Client) -> None:
+        """Register every tool that a connected server offers."""
+        cursor = None
+        while True:
+            page = await client.list_tools(cursor=cursor)
+            for tool in page.tools:
+                exposed = f"{name}{SEPARATOR}{tool.name}"
+                if exposed in self._tools:
+                    raise ValueError(f"two tools would both be called {exposed!r}")
+                self._tools[exposed] = (client, tool)
+            cursor = page.next_cursor
+            if not cursor:
+                return
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> types.CallToolResult:
+        if name not in self._tools:
+            return _error(f"Unknown tool: {name}")
+        client, tool = self._tools[name]
+        try:
+            return await client.call_tool(tool.name, arguments)
+        except Exception as error:  # one failing server must not end the whole session
+            return _error(f"The tool server failed: {error}")
+
+    def server(self) -> Server[Any]:
+        """The MCP server that the agent talks to."""
+
+        async def list_tools(_ctx: Any, _params: Any) -> types.ListToolsResult:
+            tools = [
+                tool.model_copy(update={"name": exposed})
+                for exposed, (_, tool) in sorted(self._tools.items())
+            ]
+            return types.ListToolsResult(tools=tools)
+
+        async def call_tool(_ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+            return await self.call(params.name, params.arguments or {})
+
+        return Server(
+            "sluice", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool
+        )
+
+
+async def serve(config: Config) -> None:
+    """Start every upstream server, then serve the agent over stdin and stdout."""
+    gateway = Gateway()
+    async with AsyncExitStack() as stack:
+        for name, spec in config.servers.items():
+            client = Client(StdioServerParameters(**spec.model_dump()))
+            await gateway.add_upstream(name, await stack.enter_async_context(client))
+        server = gateway.server()
+        async with stdio_server() as (reader, writer):
+            await server.run(reader, writer, server.create_initialization_options())
