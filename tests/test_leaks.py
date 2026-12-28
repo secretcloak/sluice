@@ -7,6 +7,7 @@ import pytest
 
 from sluice.config import Config
 from sluice.engine import Session, Verdict
+from sluice.leaks import PrivateText, pieces
 
 CONFIG = Config.model_validate(
     {
@@ -102,3 +103,15 @@ def test_known_gap_reworded_data_is_only_held():
     decision = decide("They have a bit over 184k in the bank")
     assert decision.verdict is Verdict.ASK
     assert decision.sources == ()
+
+
+@pytest.mark.parametrize("copy", ["4821 7730 1956", "482177301956", "my order: 7-4821-7730-1956-0"])
+def test_a_long_number_is_recognised_in_any_grouping(copy):
+    private = PrivateText("Account DEMO-4821-7730-1956, opened 2026-12-28 07:12")
+    assert private.found_in(pieces(copy))
+
+
+@pytest.mark.parametrize("text", ["2026-12-28 07:12", "4821", "rooms 12 14 15 and 18", "7730-1956"])
+def test_a_date_or_a_short_number_does_not_identify_anything(text):
+    private = PrivateText("Account DEMO-4821-7730-1956, opened 2026-12-28 07:12")
+    assert not private.found_in(pieces(text))
